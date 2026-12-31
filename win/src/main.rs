@@ -78,7 +78,8 @@ impl App {
 
 }
 
-fn viet() -> bool { typing(|t| t.viet) == Some(true) }
+/// Chế độ đang có tác dụng, cũng là chế độ biểu tượng khay và nút gạt đang hiện.
+pub fn viet() -> bool { typing(|t| t.viet) == Some(true) }
 /// Trang của bảng điều khiển ứng với một chức năng.
 pub fn act_page(i: usize) -> usize { match i { 4 => panel::PAGE_MACROS, 6 => panel::PAGE_CONVERT, _ => 0 } }
 /// Chức năng theo thứ tự trong `ACTIONS`.
@@ -203,14 +204,14 @@ unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
         },
         WM_ACTION => act(wp),
         WM_CAPTURED => panel::finish_capture(wp, lp),
-        WM_TRAY_ICON => { app(|a| a.tray(1)); panel::changed(); }
+        WM_TRAY_ICON => { app(|a| a.tray(1)); panel::mode_changed(); }
         WM_TOGGLED => {
             app(|a| {
                 a.sync_viet();
                 if a.cfg.on(F::Beep) { MessageBeep(if viet() { 0x40 } else { 0 }); }
                 a.tray(1);
             });
-            panel::changed();
+            panel::mode_changed();
             panel::save_later();
         }
         WM_RESTORE => { SetTimer(h, clip::RESTORE, 600, 0); }

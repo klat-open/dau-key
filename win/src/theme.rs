@@ -19,10 +19,12 @@ const TEXT: u32 = 0xF0_F0F0;
 const DIM: u32 = 0xB8_B8B8;
 const EDGE: u32 = 0x96_9696; // viền ở nền sáng
 const ACCENT: u32 = 0x4A_4AE8; // đỏ của biểu tượng
+const BLUE: u32 = 0xD0_5F2F; // xanh của biểu tượng E
+const WHITE: u32 = 0xFF_FFFF;
 
 fn brush(c: u32) -> H {
-    static MADE: [AtomicIsize; 8] = [const { AtomicIsize::new(0) }; 8];
-    let i = [BACK, FIELD, BUTTON, HOT, LINE, TEXT, ACCENT, EDGE].iter().position(|x| *x == c).unwrap_or(0);
+    static MADE: [AtomicIsize; 10] = [const { AtomicIsize::new(0) }; 10];
+    let i = [BACK, FIELD, BUTTON, HOT, LINE, TEXT, ACCENT, EDGE, BLUE, WHITE].iter().position(|x| *x == c).unwrap_or(0);
     let b = MADE[i].load(Relaxed);
     if b != 0 { return b; }
     let b = unsafe { CreateSolidBrush(c) };
@@ -368,6 +370,25 @@ unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
         r.r -= r.b;
         text(dc, &caption(h), &mut r, TEXT, 0x8000);
     }
+}
+
+/// Nút gạt hai nửa. Nửa đang chọn mang màu của biểu tượng cạnh đồng hồ: đỏ là tiếng Việt, xanh là tiếng Anh.
+pub unsafe fn toggle(d: &DRAWITEM, first: bool, labels: [&str; 2]) {
+    buffered(d.dc, &d.rc, |dc| {
+        let old = SelectObject(dc, SendMessageW(d.hwnd, 0x31, 0, 0));
+        let r = d.rc;
+        let mid = (r.l + r.r) / 2;
+        FillRect(dc, &r, brush(if dark() { FIELD } else { WHITE }));
+        FrameRect(dc, &r, brush(if dark() { LINE } else { EDGE }));
+        for (i, s) in labels.iter().enumerate() {
+            let on = (i == 0) == first;
+            let mut half = if i == 0 { RECT { r: mid, ..r } } else { RECT { l: mid, ..r } };
+            if on { FillRect(dc, &half, brush(if first { ACCENT } else { BLUE })); }
+            text(dc, s, &mut half, if on { WHITE } else if dark() { DIM } else { 0x50_5050 }, 1);
+            if on && d.state & 0x10 != 0 { DrawFocusRect(dc, &RECT { l: half.l + 3, t: r.t + 3, r: half.r - 3, b: r.b - 3 }); }
+        }
+        SelectObject(dc, old);
+    });
 }
 
 /// Vẽ nút biểu tượng: 0 màn hình (theo hệ thống), 1 mặt trời, 2 mặt trăng.

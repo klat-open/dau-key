@@ -1,5 +1,5 @@
 //! Bảng điều khiển: mọi tùy chọn trong một cửa sổ, đổi là lưu và có tác dụng ngay.
-use crate::{theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, restart_as_admin, rivals, rt, set_autostart, typing::{self, typing}};
+use crate::{theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, restart_as_admin, rivals, rt, set_autostart, typing::{self, typing}, viet};
 use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTable, Method, FUNCS};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
@@ -58,6 +58,8 @@ const SAVE_ALL: i32 = 75;
 const LOAD_ALL: i32 = 76;
 const CLEAR: i32 = 77;
 const LANGUAGE: i32 = 78;
+/// Nút gạt Việt/Anh, thay cho ô đánh dấu của `F::Viet`.
+const MODE: i32 = FLAG + F::Viet as i32;
 /// Ba nút biểu tượng chọn nền.
 const THEME: i32 = 100;
 const PART: i32 = 90;
@@ -85,6 +87,16 @@ fn note(s: &str) { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as
 fn ask(s: &str) -> bool { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x24) == 6 } }
 /// Đổi cấu hình, lưu và áp dụng ngay.
 fn change(f: impl FnOnce(&mut Config)) { app(|a| { a.sync_viet(); f(&mut a.cfg); a.apply(); }); }
+
+fn mode_names() -> [&'static str; 2] { [t("Tiếng Việt", "Vietnamese"), t("Tiếng Anh", "English")] }
+/// Chế độ Việt/Anh vừa đổi, từ bất kỳ đâu: chỉ cập nhật nút gạt.
+pub fn mode_changed() {
+    // Chữ của nút dành cho trình đọc màn hình.
+    if hwnd() != 0 && item(MODE) != 0 {
+        put(MODE, &format!("{}: {}", t("Chế độ gõ", "Typing mode"), mode_names()[!viet() as usize]));
+        unsafe { InvalidateRect(item(MODE), core::ptr::null(), 0); }
+    }
+}
 
 /// Vẽ lại các ô theo cấu hình hiện tại; gọi được từ bất kỳ đâu.
 pub fn changed() { let h = UI.0.try_borrow().map_or(0, |u| u.hwnd); if h != 0 && unsafe { IsWindowVisible(h) } != 0 { unsafe { PostMessageW(h, WM_REFRESH, 0, 0); } } }
@@ -216,7 +228,9 @@ fn fill_window(d: H, want: &[usize]) {
         label(0, t("Bảng mã", "Charset"), [325, 52, 70, 20]);
         combo(0, CHARSET, [395, 48, 225, 300]);
         for c in Charset::ALL { add(CHARSET, name(c.2, en)); }
-        for (i, f) in [F::Viet, F::Spell, F::Restore, F::Modern, F::Free].into_iter().enumerate() { flag(0, f, 20, 92 + 28 * i as i32, 295); }
+        label(0, t("Chế độ gõ", "Typing mode"), [20, 92, 84, 20]);
+        make(0, "BUTTON", "", 0x1_000B, 0, MODE, [105, 88, 200, 26]);
+        for (i, f) in [F::Spell, F::Restore, F::Modern, F::Free].into_iter().enumerate() { flag(0, f, 20, 120 + 28 * i as i32, 295); }
         for (i, f) in [F::Brackets, F::AutoCap, F::DoubleSpace, F::Loose, F::FixTone].into_iter().enumerate() { flag(0, f, 325, 92 + 28 * i as i32, 300); }
         flag(0, F::Keep, 20, 246, 600);
         area(0, KEEP, [20, 272, 600, 150]);
@@ -318,7 +332,7 @@ fn fill_window(d: H, want: &[usize]) {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.6  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.7  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
@@ -331,11 +345,12 @@ fn fill_window(d: H, want: &[usize]) {
 
         button(99, t("Thoát Dấu Key", "Exit Dấu Key"), QUIT, [20, 442, 120, 28]);
         // Nút mang tên ngôn ngữ sẽ chuyển sang.
-        button(99, t("English", "Tiếng Việt"), LANGUAGE, [150, 442, 110, 28]);
-        for (i, x) in THEMES.iter().enumerate() { make(99, "BUTTON", t(x.1, x.2), 0x1_000B, 0, THEME + i as i32, [274 + 32 * i as i32, 442, 28, 28]); }
+        button(99, t("English interface", "Giao diện tiếng Việt"), LANGUAGE, [150, 442, 150, 28]);
+        for (i, x) in THEMES.iter().enumerate() { make(99, "BUTTON", t(x.1, x.2), 0x1_000B, 0, THEME + i as i32, [314 + 32 * i as i32, 442, 28, 28]); }
         // Chú thích khi rê chuột. Nút biểu tượng cũng mang chữ này để trình đọc màn hình đọc được.
         if want.contains(&99) {
             let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
+            SendMessageW(tip, 0x30, font as usize, 0);
             ui(|u| u.tip = tip);
         }
         let tip = ui(|u| u.tip);
@@ -346,6 +361,7 @@ fn fill_window(d: H, want: &[usize]) {
         };
         if reuse || want.contains(&99) { for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
         hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese")); }
+        if reuse || want.contains(&0) { hint(MODE, t("Bấm để đổi Việt / Anh", "Click to switch")); }
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
     }
 }
@@ -393,6 +409,7 @@ fn refresh() {
             else { keys.get(i).map(|h| h.to_string()).unwrap_or(t("(chưa đặt)", "(none)").into()) });
     }
     msg(AUTO, 0xF1, autostart() as usize, 0);
+    mode_changed();
     fill_macros();
     fill_rules();
     ui(|u| u.loading = false);
@@ -553,6 +570,8 @@ fn command(id: i32, code: usize) {
     match (id, code) {
         (CLOSE, _) => close(),
         (QUIT, 0) => unsafe { PostQuitMessage(0) },
+        // 5 là bấm nhanh hai lần: mỗi lần bấm vẫn là một lần đổi.
+        (MODE, 0 | 5) => { typing(|t| t.toggle()); }
         (_, 0) if (FLAG..FLAG + FLAGS.len() as i32).contains(&id) => {
             let i = (id - FLAG) as usize;
             let on = msg(id, 0xF0, 0, 0) == 1;
@@ -696,6 +715,7 @@ unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
     match m {
         0x2B => {
             let i = &*(lp as *const DRAWITEM);
+            if i.id as i32 == MODE { theme::toggle(i, viet(), mode_names()); return 1; }
             let kind = (i.id as i32 - THEME) as usize;
             theme::icon(i, kind, app(|a| a.cfg.theme) == Some(kind), theme::dark());
             return 1;

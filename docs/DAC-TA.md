@@ -233,6 +233,8 @@ Mọi ô do Dấu Key tự vẽ đều được vẽ vào bộ nhớ rồi mới
 
 Mỗi thẻ chỉ được dựng khi mở lần đầu; đóng bảng là ẩn đi, nên lần sau hiện ngay.
 
+Chế độ gõ là nút gạt "Tiếng Việt | Tiếng Anh" ở thẻ đầu: nửa đang chọn màu đỏ hoặc xanh như biểu tượng cạnh đồng hồ, và đổi theo ngay khi dùng phím tắt hoặc biểu tượng đó. Nút đổi ngôn ngữ giao diện nằm ở hàng dưới cùng và ghi rõ chữ "giao diện".
+
 Đổi ngôn ngữ hoặc nền có tác dụng ngay trong cửa sổ đang mở, giữ nguyên thẻ và nội dung đang nhập dở. Không ô nào bị tạo lại: đổi nền chỉ thay màu rồi vẽ một lần, dưới ảnh chụp nền cũ mờ dần trong 160 ms (đổi ngay nếu Windows tắt hiệu ứng). Tệp cấu hình được ghi sau đó 0,4 giây. Đo bằng `daukey-test do-nen` khi bảng đang mở.
 
 Nền có ba lựa chọn, chọn bằng ba biểu tượng ở hàng dưới cùng, có chú thích khi rê chuột: màn hình là theo hệ thống (mặc định), mặt trời là sáng, mặt trăng là tối. "Theo hệ thống" đọc cài đặt nền ứng dụng của Windows 10 trở lên và đổi theo ngay khi Windows đổi; Windows cũ hơn dùng nền sáng. Hộp thông báo của Windows luôn có nền sáng.
