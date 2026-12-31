@@ -13,7 +13,13 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     let out = format!("{}/daukey.res.o", std::env::var("OUT_DIR").unwrap());
     let windres = if x86 { "i686-w64-mingw32-windres" } else { "x86_64-w64-mingw32-windres" };
-    let ok = std::process::Command::new(windres).args(["daukey.rc", "-O", "coff", "-o", &out]).status();
-    assert!(ok.is_ok_and(|s| s.success()), "không chạy được {windres}");
-    println!("cargo:rustc-link-arg-bin=daukey={out}");
+    // Chương trình thử chỉ cần biểu tượng.
+    let icon = format!("{}/icon.rc", std::env::var("OUT_DIR").unwrap());
+    std::fs::write(&icon, "1 ICON \"icons/app.ico\"\n").unwrap();
+    let icon_out = format!("{icon}.o");
+    for (bin, rc, o) in [("daukey", "daukey.rc", &out), ("daukey-test", icon.as_str(), &icon_out)] {
+        let ok = std::process::Command::new(windres).args([rc, "-O", "coff", "-o", o]).status();
+        assert!(ok.is_ok_and(|s| s.success()), "không chạy được {windres}");
+        println!("cargo:rustc-link-arg-bin={bin}={o}");
+    }
 }

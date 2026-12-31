@@ -66,7 +66,8 @@ def ico(path, draw, sizes):
     for s in sizes:
         im = render(draw, s)
         if s >= 256:
-            b = io.BytesIO(); im.quantize(128).save(b, "PNG", optimize=True); data.append(b.getvalue())
+            b = io.BytesIO(); im.save(b, "PNG", optimize=True)  # Windows chỉ nhận PNG 32 bit trong .ico
+            data.append(b.getvalue())
         else:
             data.append(bmp(im))
     out, off = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)

@@ -192,7 +192,8 @@ Tệp cấu hình được ghi ra tệp tạm rồi thay thế, để mất đi�
 
 ## 9. Bản cài đặt và portable
 
-- Bản portable: tệp zip, giải nén rồi chạy, không cần quyền Admin.
+- Bản portable: một tệp `DauKey-portable-x64.exe` mở là chạy, không cần quyền Admin. Cấu hình và bảng gõ tắt được tạo cùng thư mục.
+- Tệp zip chứa cùng chương trình, kèm hướng dẫn và giấy phép.
 - Bộ cài: chọn "mọi người dùng" hoặc "chỉ tôi", chọn khởi động cùng Windows, có gỡ cài đặt.
 - Gỡ cài đặt giữ lại cấu hình và bảng gõ tắt của người dùng.
 - `build.sh` dừng với lỗi nếu có tệp vượt 1 MB.
