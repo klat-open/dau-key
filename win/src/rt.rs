@@ -60,6 +60,10 @@ pub fn write(p: &str, s: &[u8]) -> bool {
         ok && MoveFileExW(tmp.as_ptr(), w(p).as_ptr(), 1) != 0
     }
 }
+/// Mở trang web hoặc tệp bằng trình duyệt. Khi chạy với quyền quản trị thì nhờ Explorer, để trình duyệt chạy với quyền thường.
+pub fn browse(url: &str) {
+    if unsafe { IsUserAnAdmin() } != 0 { open("open", "explorer.exe", &alloc::format!("\"{url}\"")); } else { open("open", url, ""); }
+}
 /// `verb`: "open", hoặc "runas" để xin quyền quản trị.
 pub fn open(verb: &str, exe: &str, args: &str) -> bool {
     unsafe { ShellExecuteW(0, w(verb).as_ptr(), w(exe).as_ptr(), w(args).as_ptr(), core::ptr::null(), 1) > 32 }

@@ -9,6 +9,7 @@ pub mod hotkeys;
 pub mod lists;
 mod macros;
 mod method;
+pub mod release;
 pub mod rtf;
 mod tables;
 use alloc::{string::{String, ToString}, vec::Vec};

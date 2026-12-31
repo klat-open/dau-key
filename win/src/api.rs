@@ -37,6 +37,7 @@ pub type SubclassProc = unsafe extern "system" fn(H, u32, usize, isize, usize, u
 #[repr(C)] pub struct OPENFILENAME { pub size: u32, pub owner: H, pub inst: H, pub filter: W, pub cf: *mut u16, pub cfn: u32, pub fi: u32,
     pub file: *mut u16, pub n: u32, pub title: *mut u16, pub nt: u32, pub dir: W, pub caption: W, pub flags: u32, pub fo: u16, pub fe: u16,
     pub ext: W, pub data: isize, pub hook: usize, pub templ: W, pub r1: usize, pub r2: u32, pub ex: u32 }
+#[repr(C)] pub struct STARTUPINFO { pub size: u32, pub a: [usize; 3], pub b: [u32; 8], pub c: [u16; 2], pub d: [usize; 4] }
 #[repr(C)] pub struct RAWINPUTDEVICE { pub page: u16, pub usage: u16, pub flags: u32, pub hwnd: H }
 #[repr(C)] pub struct TRACKMOUSEEVENT { pub size: u32, pub flags: u32, pub hwnd: H, pub ms: u32 }
 pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
@@ -150,6 +151,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     /// `n`: con trỏ tới tên, hoặc số thứ tự.
     pub fn GetProcAddress(m: H, n: usize) -> usize;
     pub fn GetModuleHandleW(n: W) -> H;
+    pub fn CreateProcessW(app: W, line: *mut u16, pa: usize, ta: usize, inherit: i32, f: u32, env: usize, dir: W, si: *const STARTUPINFO, pi: *mut isize) -> i32;
     pub fn OpenProcess(a: u32, i: i32, pid: u32) -> H;
     pub fn CloseHandle(h: H) -> i32;
     pub fn TerminateProcess(h: H, c: u32) -> i32;

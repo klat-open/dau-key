@@ -34,8 +34,9 @@ pub enum F { Viet, Modern, Spell, Restore, Free, Loose, Brackets, Keep, AutoCap,
     Macros, MacrosAlways, MacrosCase, Shorthand, QuickStart, QuickEnd, AutoSac, QuickDouble,
     PerApp, Clip, ShowPanel, Beep, English, StripConv,
     FixTone, Chat, Symbols, BeepBad, Admin,
-    Words, Cjk, Yield, MacrosOff }
-pub const FLAGS: [(&str, &str, &str, bool); 33] = [
+    Words, Cjk, Yield, MacrosOff,
+    Update, Beta }
+pub const FLAGS: [(&str, &str, &str, bool); 35] = [
     ("tieng_viet", "Gõ tiếng Việt", "Type Vietnamese", true),
     ("dau_kieu_moi", "Đặt dấu kiểu mới (hoà, thuý)", "Modern tone placement (hoà, thuý)", true),
     ("kiem_tra_chinh_ta", "Kiểm tra chính tả khi bỏ dấu", "Check spelling while typing", true),
@@ -69,6 +70,8 @@ pub const FLAGS: [(&str, &str, &str, bool); 33] = [
     ("ngung_cjk", "Tạm ngừng khi dùng bàn phím Nhật, Trung, Hàn", "Pause on Japanese, Chinese, Korean keyboards", true),
     ("nhuong_phim_tat", "Nhường phím tắt cho ứng dụng đã loại trừ", "Leave hotkeys to excluded applications", true),
     ("go_tat_loai_tru", "Gõ tắt cả trong ứng dụng đã loại trừ", "Macros in excluded applications too", false),
+    ("kiem_tra_ban_moi", "Tự kiểm tra bản mới mỗi ngày (hỏi github.com)", "Check for new versions daily (asks github.com)", false),
+    ("ban_beta", "Báo cả bản beta, không chỉ bản chính thức", "Include beta versions, not only official ones", false),
 ];
 
 /// Tên tiếng Anh của những tên trong lõi viết bằng tiếng Việt.
@@ -135,6 +138,8 @@ pub struct Config {
     /// Chỉ số trong THEMES.
     pub theme: usize,
     pub first_run: bool,
+    /// Bản mới nhất đã báo, để không báo lại.
+    pub seen: u32,
     pub dir: String,
 }
 
@@ -242,6 +247,7 @@ impl Config {
             keep: sorted(list("tu_giu_nguyen", KEEP)),
             conv: [num("chuyen_tu", 0, Charset::ALL.len() + 1), num("chuyen_sang", 0, Charset::ALL.len()), num("chuyen_chu", 0, 5)],
             theme: get("nen").and_then(|v| THEMES.iter().position(|x| x.0 == v)).unwrap_or(0),
+            seen: get("da_bao_ban").and_then(|v| v.parse().ok()).unwrap_or(0),
             first_run, dir,
         }
     }
@@ -302,6 +308,7 @@ impl Config {
         put("nen", THEMES[self.theme].0);
         put("kieu_rieng", &self.custom.text());
         put("ung_dung", &self.apps.iter().map(Rule::text).collect::<Vec<_>>().join("|"));
+        put("da_bao_ban", &self.seen.to_string());
         put("tep_go_tat", &self.macro_file);
         put("tu_giu_nguyen", &self.keep.join(" "));
         t

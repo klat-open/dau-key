@@ -1,5 +1,5 @@
 //! Bảng điều khiển: mọi tùy chọn trong một cửa sổ, đổi là lưu và có tác dụng ngay.
-use crate::{theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, restart_as_admin, rivals, rt, set_autostart, typing::{self, typing}, viet};
+use crate::{update, theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, restart_as_admin, rivals, rt, set_autostart, typing::{self, typing}, viet};
 use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTable, Method, FUNCS};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
@@ -13,8 +13,9 @@ pub fn hwnd() -> H { ui(|u| u.hwnd) }
 
 pub const PAGE_MACROS: usize = 1;
 pub const PAGE_CONVERT: usize = 5;
-const PAGES: [(&str, &str); 9] = [("Gõ chữ", "Typing"), ("Gõ tắt", "Macros"), ("Tốc ký", "Shorthand"), ("Phím tắt", "Hotkeys"),
-    ("Ứng dụng", "Applications"), ("Chuyển mã", "Convert"), ("Kiểu gõ riêng", "Custom method"), ("Hệ thống", "System"), ("Nhập / Xuất", "Import / Export")];
+const PAGES: [(&str, &str); 10] = [("Gõ chữ", "Typing"), ("Gõ tắt", "Macros"), ("Tốc ký", "Shorthand"), ("Phím tắt", "Hotkeys"),
+    ("Ứng dụng", "Applications"), ("Chuyển mã", "Convert"), ("Kiểu riêng", "Custom"), ("Hệ thống", "System"), ("Nhập / Xuất", "Import / Export"), ("Thông tin", "About")];
+pub const PAGE_ABOUT: usize = 9;
 
 const TAB: i32 = 10;
 const FLAG: i32 = 1000;
@@ -62,7 +63,11 @@ const LANGUAGE: i32 = 78;
 const MODE: i32 = FLAG + F::Viet as i32;
 /// Ba nút biểu tượng chọn nền.
 const THEME: i32 = 100;
-const PART: i32 = 90;
+const PART: i32 = 110;
+const GUIDE: i32 = 81;
+const SOURCE: i32 = 82;
+const CHECK_NEW: i32 = 83;
+const HISTORY: i32 = 84;
 const CLOSE: i32 = 2;
 const QUIT: i32 = 80;
 const SAVE_TIMER: usize = 78;
@@ -83,8 +88,8 @@ fn text(id: i32) -> String {
         from_w(&b)
     }
 }
-fn note(s: &str) { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x40); } }
-fn ask(s: &str) -> bool { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x24) == 6 } }
+pub fn note(s: &str) { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x40); } }
+pub fn ask(s: &str) -> bool { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x24) == 6 } }
 /// Đổi cấu hình, lưu và áp dụng ngay.
 fn change(f: impl FnOnce(&mut Config)) { app(|a| { a.sync_viet(); f(&mut a.cfg); a.apply(); }); }
 
@@ -158,7 +163,7 @@ fn ensure(page: usize) -> bool {
 }
 /// Các ô có thanh cuộn, và cửa sổ chú thích.
 fn skinned() -> Vec<H> {
-    let mut v: Vec<H> = [KEEP, FULL, LIST, TRY, RULES, SRC, DST].into_iter().map(item).collect();
+    let mut v: Vec<H> = [KEEP, FULL, LIST, TRY, RULES, SRC, DST, HISTORY].into_iter().map(item).collect();
     v.push(ui(|u| u.tip));
     v
 }
@@ -333,7 +338,6 @@ fn fill_window(d: H, want: &[usize]) {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.8  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
@@ -343,6 +347,19 @@ fn fill_window(d: H, want: &[usize]) {
         check(8, t("Khi nhập, xóa hết mục gõ tắt đang có (không chọn thì gộp thêm vào)", "When importing, remove existing macros first (otherwise they are merged)"), CLEAR, [20, 292, 600, 20]);
         label(8, t("Nhập được cả tệp daukey.ini và tệp gõ tắt của UniKey.\nCấu hình trước khi nhập được giữ trong tệp truoc-khi-nhap.txt ở thư mục cấu hình.",
             "Also reads daukey.ini and UniKey macro files.\nThe settings in use before an import are kept in truoc-khi-nhap.txt in the settings folder."), [20, 326, 600, 40]);
+
+        // Thông tin
+        label(9, &format!("Dấu Key {}  •  {}  •  {}", env!("CARGO_PKG_VERSION"), env!("DAUKEY_DATE"), t("Giấy phép MIT", "MIT License")), [20, 52, 420, 18]);
+        button(9, t("Trang mã nguồn", "Source code page"), SOURCE, [460, 47, 160, 26]);
+        label(9, t("Quyền riêng tư: Dấu Key không lưu và không gửi đi nội dung bạn gõ. Dấu Key chỉ nối mạng khi bạn bật \
+            hoặc bấm kiểm tra bản mới, để hỏi GitHub danh sách phiên bản, và không gửi kèm thông tin về bạn. Ứng dụng không tự tải hay tự cài.",
+            "Privacy: Dấu Key does not store or send what you type. It only uses the network when you turn on or click the check for new \
+            versions, to ask GitHub for the list of versions, and sends no information about you. It never downloads or installs by itself."), [20, 80, 600, 54]);
+        for (i, f) in [F::Update, F::Beta].into_iter().enumerate() { flag(9, f, 20, 140 + 24 * i as i32, 430); }
+        button(9, t("Kiểm tra ngay", "Check now"), CHECK_NEW, [460, 138, 160, 26]);
+        label(9, t("Lịch sử phiên bản", "Release history"), [20, 194, 300, 18]);
+        make(9, "EDIT", "", 0x21_0844, 0x200, HISTORY, [20, 214, 600, 210]);
+        tell(HISTORY, 0xC, 0, w(t(include_str!(concat!(env!("OUT_DIR"), "/lich-su.vi.txt")), include_str!(concat!(env!("OUT_DIR"), "/lich-su.en.txt")))).as_ptr() as isize);
 
         button(99, t("Thoát Dấu Key", "Exit Dấu Key"), QUIT, [20, 442, 120, 28]);
         // Nút mang tên ngôn ngữ sẽ chuyển sang.
@@ -363,6 +380,7 @@ fn fill_window(d: H, want: &[usize]) {
         if reuse || want.contains(&99) { for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
         hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese")); }
         if reuse || want.contains(&0) { hint(MODE, t("Bấm để đổi Việt / Anh", "Click to switch")); }
+        button(99, t("Hướng dẫn", "User guide"), GUIDE, [414, 442, 90, 28]);
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
     }
 }
@@ -577,6 +595,7 @@ fn command(id: i32, code: usize) {
             let i = (id - FLAG) as usize;
             let on = msg(id, 0xF0, 0, 0) == 1;
             change(|c| c.flags[i] = on);
+            if i == F::Update as usize && on { update::start(false); }
             if i == F::English as usize { unsafe { PostMessageW(hwnd(), WM_REBUILD, 0, 0); } }
         }
         (_, 0) if (HOTKEY..HOTKEY + ACTIONS.len() as i32).contains(&id) => {
@@ -646,6 +665,9 @@ fn command(id: i32, code: usize) {
             save_later();
         }
         (LANGUAGE, 0) => switch_language(),
+        (GUIDE, 0) => guide(),
+        (SOURCE, 0) => update::source_page(),
+        (CHECK_NEW, 0) => update::start(true),
         (SAVE_ALL, 0) => export_all(),
         (LOAD_ALL, 0) => import_all(),
         (FROM | TO | CASE, 1) => { let v = [sel(FROM), sel(TO), sel(CASE)]; change(|c| c.conv = v); }
@@ -676,6 +698,14 @@ fn command(id: i32, code: usize) {
         },
         _ => {}
     }
+}
+/// Mở hướng dẫn của đúng phiên bản này, nhúng sẵn trong tệp chạy nên không cần mạng.
+pub fn guide() {
+    let (name, page) = if app(|a| a.cfg.on(F::English)) == Some(true) { ("en", include_str!(concat!(env!("OUT_DIR"), "/huong-dan.en.html"))) }
+        else { ("vi", include_str!(concat!(env!("OUT_DIR"), "/huong-dan.vi.html"))) };
+    let dir = rt::env("TEMP").unwrap_or_else(rt::exe_dir);
+    let p = format!("{dir}\\DauKey-huong-dan-{}.{name}.html", env!("CARGO_PKG_VERSION"));
+    if rt::write(&p, page.as_bytes()) { rt::browse(&p); } else { note(&format!("{} {p}", t("Không ghi được tệp", "Cannot write"))); }
 }
 fn close() {
     // Ô đang nhập dở được lưu khi mất con trỏ.

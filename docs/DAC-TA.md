@@ -257,9 +257,10 @@ Nền có ba lựa chọn, chọn bằng ba biểu tượng ở hàng dưới c�
 | Phím tắt | 18 chức năng; phím trùng bị từ chối |
 | Ứng dụng | Nhớ Anh/Việt theo ứng dụng, cấu hình riêng (mục 6.1), gửi qua clipboard |
 | Chuyển mã | Chuyển đoạn chữ, clipboard hoặc tệp .txt, .rtf; đổi chữ hoa, chữ thường, bỏ dấu; tự nhận biết bảng mã nguồn |
-| Kiểu gõ riêng | Gán phím cho 22 tác dụng |
+| Kiểu riêng | Gán phím cho 22 tác dụng |
 | Hệ thống | Khởi động cùng Windows, âm báo, ngôn ngữ, quyền quản trị, kiểm tra bộ gõ khác, đặt lại mặc định |
 | Nhập / Xuất | Nhập và xuất cấu hình, gõ tắt bằng một tệp (mục 7.5) |
+| Thông tin | Phiên bản, cam kết riêng tư, báo bản mới (mục 7.6), lịch sử phiên bản |
 
 ### 7.2 Biểu tượng cạnh đồng hồ
 
@@ -267,7 +268,7 @@ Nền có ba lựa chọn, chọn bằng ba biểu tượng ở hàng dưới c�
 - Biểu tượng ứng dụng là phím đỏ có chữ "ấ". Nguồn vẽ: `win/icons/make.py`.
 - Có cỡ 16, 20, 24 và 32 điểm ảnh, chọn theo độ phân giải màn hình.
 - Tự hiện lại khi Explorer khởi động lại.
-- Bấm chuột trái: đổi Anh/Việt. Bấm đúp: mở bảng điều khiển. Bấm chuột phải: mở menu nhanh gồm kiểu gõ, bảng mã, gõ tắt, tốc ký, chuyển mã, khởi động cùng Windows, thoát.
+- Bấm chuột trái: đổi Anh/Việt. Bấm đúp: mở bảng điều khiển. Bấm chuột phải: mở menu nhanh gồm kiểu gõ, bảng mã, gõ tắt, tốc ký, chuyển mã, khởi động cùng Windows, hướng dẫn, thông tin, kiểm tra bản mới, thoát.
 
 ### 7.3 Phím tắt
 
@@ -317,6 +318,19 @@ Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất 
 4. Nhập được `daukey.ini`, tệp sao lưu của bản 0.2, và tệp chỉ có gõ tắt, gồm tệp của UniKey.
 5. Không có trong tệp: đường dẫn tệp gõ tắt và tùy chọn khởi động cùng Windows, vì chúng thuộc riêng từng máy.
 
+### 7.6 Báo bản mới
+
+1. Mặc định tắt. Bật thì Dấu Key kiểm tra sau khi mở 1 phút và sau đó mỗi 24 giờ; nút "Kiểm tra ngay" dùng được cả khi tắt.
+2. Có tùy chọn báo cả bản beta. Bản được đánh dấu "pre-release" trên GitHub, hoặc có tên thẻ dạng `v1.2.3-beta.4`, là beta. Bản chính thức có thẻ dạng `v1.2.3`. Thẻ khác bị bỏ qua.
+3. Mỗi bản mới chỉ được báo một lần bằng thông báo cạnh đồng hồ. Bấm vào đó thì mở trang tải. Dấu Key không tự tải hay tự cài.
+4. Việc hỏi mạng chạy ở tiến trình riêng, tự kết thúc sau khi hỏi: `daukey.exe /ban-moi` gọi `GET https://api.github.com/repos/klat-open/dau-key/releases` rồi gửi về tiến trình chính hai số phiên bản. Tên repo nằm ở hằng `REPO` trong `win/src/update.rs`.
+
+### 7.7 Hướng dẫn và lịch sử phiên bản
+
+1. Nút "Hướng dẫn" ở hàng dưới cùng và mục cùng tên trong menu chuột phải mở hướng dẫn theo ngôn ngữ giao diện. Nội dung nhúng trong tệp chạy, nên đúng phiên bản và không cần mạng.
+2. Nguồn là `docs/huong-dan/<hệ>.<ngôn ngữ>.md`, được `win/build.rs` đổi thành HTML. Mỗi hệ điều hành có tệp riêng; hiện mới có Windows.
+3. Lịch sử phiên bản lấy từ `CHANGELOG.md` và `CHANGELOG.en.md`, cũng là nguồn cho ghi chú phát hành trên GitHub. `build.rs` dừng với lỗi nếu mục đầu khác phiên bản đang dựng, hoặc hai tệp lệch phiên bản hay thời gian.
+
 ## 8. Cấu hình
 
 | Bản | Vị trí |
@@ -363,6 +377,9 @@ Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất 
 | `ngung_cjk` | Tạm ngừng khi dùng bàn phím Nhật, Trung, Hàn | 1 |
 | `nhuong_phim_tat` | Nhường phím tắt cho ứng dụng đã loại trừ | 1 |
 | `go_tat_loai_tru` | Gõ tắt cả trong ứng dụng đã loại trừ | 0 |
+| `kiem_tra_ban_moi` | Tự kiểm tra bản mới mỗi ngày | 0 |
+| `ban_beta` | Báo cả bản beta | 0 |
+| `da_bao_ban` | Bản mới nhất đã báo, dạng số | 0 |
 | `nen` | Nền: `he_thong`, `sang`, `toi` | `he_thong` |
 | `tep_go_tat` | Tệp gõ tắt đang dùng | `gotat.txt` |
 | `ung_dung` | Cấu hình riêng, dạng `tên.exe,chế độ,kiểu gõ,bảng mã,cách gửi`, cách nhau bằng dấu gạch đứng | Xem mục 6.1 |
@@ -382,17 +399,17 @@ Tệp cấu hình được ghi ra tệp tạm rồi thay thế, để mất đi�
 
 | Tệp | x64 | x86 |
 | --- | --- | --- |
-| Portable một tệp | 207 KB | 201 KB |
-| Portable (zip) | 106 KB | 111 KB |
-| Bộ cài | 245 KB | 249 KB |
-| Sau khi cài | 337 KB | 333 KB |
+| Portable một tệp | 336 KB | 319 KB |
+| Portable (zip) | 167 KB | 172 KB |
+| Bộ cài | 304 KB | 310 KB |
+| Sau khi cài | 486 KB | 470 KB |
 
 Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
 
 ## 10. Bảo mật và riêng tư
 
 1. Không ghi lại phím hay nội dung người dùng gõ.
-2. Tiến trình gõ không nối mạng. Nếu có tự cập nhật, việc đó chạy ở tiến trình khác.
+2. Tiến trình gõ không nối mạng và không nạp thư viện mạng. Việc kiểm tra bản mới chạy ở tiến trình khác, chỉ khi người dùng bật hoặc bấm, và chỉ gửi tên chung `DauKey`; GitHub thấy địa chỉ IP như khi mở một trang web.
 3. Báo cáo lỗi chỉ gồm tên ứng dụng, phiên bản và cách đưa chữ.
 4. Không tự buộc dừng chương trình khác khi chưa được đồng ý.
 
@@ -400,11 +417,12 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 
 | Tầng | Nội dung | Kết quả ngày 31/12/2026 |
 | --- | --- | --- |
-| Lõi | 30 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
+| Lõi | 31 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
 | Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng, từ tiếng Anh, ứng dụng loại trừ, bàn phím Nhật | 40 phép thử, sai 0 |
 | Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, đổi nền, lưu và xóa cấu hình riêng, nhập và xuất từng phần, nhập tệp gõ tắt UniKey | Đạt |
 | Độ trễ hệ thống | Wine x64, `daukey-test do-tre`, trễ nhất của phím và chuột khi mở ứng dụng / đổi nền / mở lại bảng | 4,7 / 2,8 / 12,5 ms (bản 0.3.3: 467 / 67 / 357 ms) |
+| Báo bản mới | Wine x64, máy chủ GitHub giả trong máy thử: có bản chính thức, có bản beta, không có bản mới, chưa có bản phát hành, lỗi máy chủ, tự báo một lần | Đạt; chưa thử với GitHub thật |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
 | Chưa thử | Nhớ Anh/Việt khi chuyển qua lại giữa các ứng dụng, chuyển tệp bằng hộp chọn tệp, chạy với quyền quản trị, đổi tệp gõ tắt, nền tối trên Windows thật, nhận ứng dụng Windows Store, tiếng bíp | Đã viết |
 | Ứng dụng thật | Excel, Chrome, Google Docs, IntelliJ, VS Code, Word, Photoshop trên Windows 11 | Chưa chạy |

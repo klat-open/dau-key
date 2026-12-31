@@ -422,3 +422,17 @@ fn textbook_tones() {
         }
     }
 }
+
+#[test]
+fn releases() {
+    use release::*;
+    let v = |s| Version::parse(s);
+    assert!(v("v0.4.0") > v("0.3.9") && v("v0.4.0-beta.2") < v("v0.4.0") && v("v0.4.0-beta.10") > v("v0.4.0-beta.2") && v("0.4.0-beta.1") > v("0.3.9"));
+    for s in ["0.3.9", "1.20.3-beta.4"] { assert_eq!(v(s).unwrap().text(), s); }
+    for s in ["", "v1", "1.2", "1.2.3.4", "1.2.x", "+1.2.3", "1.2.300", "1.2.3-rc.1", "1.2.3-beta.0", "v1.2.3/../x"] { assert_eq!(v(s), None, "{s}"); }
+    let json = r#"[{"url":"x","tag_name":"v0.5.0-beta.1","draft":false,"prerelease":true,"body":"thẻ \"tag_name\":\"v9.9.9\" trong ghi chú"},
+        {"tag_name": "v0.4.1", "prerelease": true}, {"tag_name":"latest","prerelease":false},
+        {"tag_name":"v0.4.0","prerelease":false},{"tag_name":"v0.3.9","prerelease":false}]"#;
+    assert_eq!(newest(json), (v("0.4.0"), v("0.5.0-beta.1")));
+    assert_eq!(newest("[]"), (None, None));
+}

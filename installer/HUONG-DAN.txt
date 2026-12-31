@@ -1,4 +1,4 @@
-DẤU KEY 0.3.8 - BẢN THỬ
+DẤU KEY 0.3.9 - BẢN THỬ
 
 CHẠY
   Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.
@@ -9,6 +9,7 @@ CHẠY
   Ctrl+Alt: trả từ đang gõ về đúng các phím đã nhấn.
   Ctrl+Shift+F9: chuyển mã vùng chữ đang chọn.
 
+  Hướng dẫn đầy đủ: bấm "Hướng dẫn" trong cửa sổ chính hoặc menu chuột phải.
   Tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
 
 TỐC KÝ (bật ở thẻ "Tốc ký")

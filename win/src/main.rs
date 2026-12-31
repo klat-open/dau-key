@@ -14,6 +14,7 @@ mod theme;
 mod typing;
 mod rivals;
 mod rt;
+mod update;
 use api::*;
 use daukey_core::{Charset, MacroTable, Method};
 use config::{name, Config, Rule, F, OFF};
@@ -33,6 +34,8 @@ const WM_TRAY_ICON: u32 = 0x8004;
 const WM_TOGGLED: u32 = 0x8005;
 /// Trả lại clipboard cũ sau khi dán xong.
 const WM_RESTORE: u32 = 0x8006;
+/// Tiến trình hỏi bản mới gửi về: `w` = bản chính thức, `l` = kể cả beta.
+const WM_VERSION: u32 = 0x8007;
 /// Tham số khi tự khởi động cùng Windows: không hiện bảng điều khiển.
 const QUIET: &str = "/khay";
 /// Tham số khi thay bản đang chạy (chạy lại với quyền quản trị).
@@ -59,7 +62,10 @@ impl App {
     /// Anh/Việt do luồng phím giữ: chép về trước khi đổi hay lưu cấu hình.
     pub fn sync_viet(&mut self) { if let Some(on) = typing(|t| t.saved_viet()) { self.cfg.set(F::Viet, on); } }
     fn flip(&mut self, f: F) { self.sync_viet(); self.cfg.set(f, !self.cfg.on(f)); self.apply(); }
-    fn tray(&self, op: u32) {
+    fn tray(&self, op: u32) { self.notify(op, None); }
+    /// Thông báo cạnh đồng hồ.
+    pub fn balloon(&self, title: &str, s: &str) { self.notify(1, Some((title, s))); }
+    fn notify(&self, op: u32, note: Option<(&str, &str)>) {
         unsafe {
             let mut d: NOTIFYICONDATA = core::mem::zeroed();
             d.size = core::mem::size_of::<NOTIFYICONDATA>() as u32;
@@ -72,6 +78,13 @@ impl App {
             let tip = w(match (vi, self.cfg.on(F::English)) {
                 (true, false) => "Dấu Key: tiếng Việt", (false, false) => "Dấu Key: tiếng Anh", (true, true) => "Dấu Key: Vietnamese", _ => "Dấu Key: English" });
             d.tip[..tip.len()].copy_from_slice(&tip);
+            if let Some((title, s)) = note {
+                d.flags |= 0x10;
+                d.iflags = 1;
+                let (a, b) = (w(title), w(s));
+                d.title[..a.len()].copy_from_slice(&a);
+                d.info[..b.len()].copy_from_slice(&b);
+            }
             Shell_NotifyIconW(op, &mut d);
         }
     }
@@ -172,6 +185,10 @@ fn menu(hwnd: H) {
         add(m, 0, 5, &hk(t("Chuyển mã...", "Converter..."), 6));
         AppendMenuW(m, 0x800, 0, core::ptr::null());
         add(m, if autostart() { 8 } else { 0 }, 6, t("Khởi động cùng Windows", "Start with Windows"));
+        add(m, 0, 9, t("Hướng dẫn", "User guide"));
+        add(m, 0, 10, t("Thông tin và lịch sử phiên bản...", "About and release history..."));
+        add(m, 0, 12, t("Kiểm tra bản mới", "Check for a new version"));
+        AppendMenuW(m, 0x800, 0, core::ptr::null());
         add(m, 0, 8, t("English interface", "Giao diện tiếng Việt"));
         add(m, 0, 7, t("Thoát", "Exit"));
         SetMenuDefaultItem(m, 0, 1);
@@ -187,6 +204,9 @@ fn menu(hwnd: H) {
         6 => { set_autostart(!autostart()); panel::changed(); }
         7 => unsafe { PostQuitMessage(0) },
         8 => panel::switch_language(),
+        9 => panel::guide(),
+        10 => panel::open(panel::PAGE_ABOUT),
+        12 => update::start(true),
         100..=199 => { app(|a| { a.sync_viet(); a.cfg.method = Method::LIST[id - 100].0; a.apply(); }); panel::changed(); }
         200..=299 => { app(|a| { a.sync_viet(); a.cfg.charset = Charset::ALL[id - 200].0; a.apply(); }); panel::changed(); }
         _ => {}
@@ -200,6 +220,7 @@ unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
             // Bấm đúp: hai lần nhả chuột đã đổi chế độ đi rồi về, nên chỉ cần mở bảng.
             0x203 => panel::open(0),
             0x205 => menu(h),
+            0x405 => update::clicked(),
             _ => {}
         },
         WM_ACTION => act(wp),
@@ -215,6 +236,11 @@ unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
             panel::save_later();
         }
         WM_RESTORE => { SetTimer(h, clip::RESTORE, 600, 0); }
+        WM_VERSION => update::result(wp as u32, lp as u32),
+        0x113 if wp == update::TIMER => {
+            SetTimer(h, update::TIMER, update::DAY, 0);
+            if app(|a| a.cfg.on(F::Update)) == Some(true) { update::start(false); }
+        }
         0x113 => clip::timer(h, wp),
         0x10 => PostQuitMessage(0), // bộ cài yêu cầu thoát
         // Explorer vừa khởi động lại: đặt lại biểu tượng.
@@ -237,6 +263,7 @@ fn run() {
         let line = GetCommandLineW();
         let args = from_w(core::slice::from_raw_parts(line, (0..32768).take_while(|&i| *line.add(i) != 0).count()));
         let args = args.rsplit('"').next().unwrap_or("").rsplit(' ').next().unwrap_or("");
+        if args == update::ARG { return update::child(); }
         let mut mutex = CreateMutexW(0, 0, w("DauKey").as_ptr());
         for _ in 0..50 {
             if GetLastError() != 183 || args != REPLACE { break; }
@@ -267,6 +294,7 @@ fn run() {
         typing::start(&a.cfg, a.table.clone(), hwnd);
         a.tray(0);
         *APP.0.borrow_mut() = Some(a);
+        SetTimer(hwnd, update::TIMER, update::FIRST, 0);
         if greet { panel::open(0); }
         let mut m: MSG = core::mem::zeroed();
         while GetMessageW(&mut m, 0, 0, 0) > 0 {
