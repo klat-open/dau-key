@@ -36,7 +36,7 @@ pub enum F { Viet, Modern, Spell, Restore, Free, Loose, Brackets, Keep, AutoCap,
     FixTone, Chat, Symbols, BeepBad, Admin }
 pub const FLAGS: [(&str, &str, &str, bool); 29] = [
     ("tieng_viet", "Gõ tiếng Việt", "Type Vietnamese", true),
-    ("dau_kieu_moi", "Đặt dấu kiểu mới (hoà, thuý)", "Modern tone placement (hoà, thuý)", false),
+    ("dau_kieu_moi", "Đặt dấu kiểu mới (hoà, thuý)", "Modern tone placement (hoà, thuý)", true),
     ("kiem_tra_chinh_ta", "Kiểm tra chính tả khi bỏ dấu", "Check spelling while typing", true),
     ("khoi_phuc_tu_sai", "Tự trả lại phím gốc với từ sai", "Restore keys for invalid words", true),
     ("go_tu_do", "Gõ dấu ở vị trí bất kỳ trong từ", "Free marking", true),
@@ -155,10 +155,15 @@ pub const PARTS: [(&str, &str); 6] = [("Tùy chọn chung: kiểu gõ, bảng m�
     ("Danh sách từ giữ nguyên", "Words to keep"), ("Bảng gõ tắt", "Macros")];
 pub const MACRO_PART: usize = PARTS.len() - 1;
 pub type Parts = [bool; PARTS.len()];
+/// Có từ bản 0.3.5, khi dấu kiểu mới thành mặc định. Tệp không có dòng này ghi `dau_kieu_moi=0`
+/// chỉ vì đó là mặc định cũ, nên không tính là lựa chọn của người dùng.
+const VERSION: &str = "ban_cau_hinh";
+fn is_old(text: &str) -> bool { !text.lines().any(|l| l.split_once('=').is_some_and(|x| x.0.trim() == VERSION)) }
 /// Phần chứa dòng `khóa=giá trị`. Đường dẫn tệp gõ tắt thuộc riêng từng máy nên không tính.
 fn part_of(line: &str) -> Option<usize> {
     let k = line.split_once('=')?.0.trim();
     match k {
+        VERSION => Some(0),
         "ung_dung" => Some(2),
         "kieu_rieng" => Some(3),
         "tu_giu_nguyen" => Some(4),
@@ -209,6 +214,7 @@ impl Config {
         }
         let mut flags = [false; FLAGS.len()];
         for (i, f) in FLAGS.iter().enumerate() { flags[i] = get(f.0).map_or(f.3, |v| v == "1"); }
+        if is_old(&text) { flags[F::Modern as usize] = true; }
         Config {
             keys, flags,
             method: get("kieu_go").and_then(|v| Method::LIST.iter().find(|m| m.1 == v).map(|m| m.0)).unwrap_or(Method::Telex),
@@ -273,12 +279,14 @@ impl Config {
     pub fn import(&self, f: &Import, parts: Parts) -> Self {
         let mut t = String::new();
         // Khóa đứng trước được ưu tiên khi đọc.
-        for l in f.text.lines().filter(|l| part_of(l).is_some_and(|p| parts[p])) { t += l; t += "\n"; }
+        let old = is_old(&f.text);
+        for l in f.text.lines().filter(|l| part_of(l).is_some_and(|p| parts[p]) && !(old && l.starts_with("dau_kieu_moi="))) { t += l; t += "\n"; }
         Self::parse(Some(t + &self.text()), self.dir.clone())
     }
     fn text(&self) -> String {
         let mut t = String::new();
         let mut put = |k: &str, v: &str| t += &format!("{k}={v}\r\n");
+        put(VERSION, "2");
         put("kieu_go", Method::LIST.iter().find(|m| m.0 == self.method).map_or("telex", |m| m.1));
         put("bang_ma", Charset::ALL.iter().find(|m| m.0 == self.charset).map_or("unicode", |m| m.1));
         for (i, f) in FLAGS.iter().enumerate() { put(f.0, if self.flags[i] { "1" } else { "0" }); }

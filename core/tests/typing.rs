@@ -31,7 +31,7 @@ fn telex_words() {
     for (k, w) in [
         ("tieengs vieetj ", "tiếng việt "), ("tieesng vietje ", "tiếng việt "),
         ("nguowif dduwowcj ", "người được "), ("nguoiwf duocwdj ", "người được "),
-        ("hoaf hoafn thuyr quys ", "hòa hoàn thủy quý "), ("thuowr huow huowng ", "thuở huơ hương "),
+        ("hoaf hoafn thuyr quys ", "hoà hoàn thuỷ quý "), ("thuowr huow huowng ", "thuở huơ hương "),
         ("gif giuwowngf gieengs gias ", "gì giường giếng giá "), ("quoocs quyeenf quets ", "quốc quyền quét "),
         ("khuyru ngoeor nguyeenx ", "khuỷu ngoẻo nguyễn "), ("DDaats VIEETJ ", "Đất VIỆT "),
         ("ddc dt ddt ", "đc dt đt "), ("tw uw ow ", "tư ư ơ "), ("muaw uoongs xooong ", "mưa uống xoong "),
@@ -46,7 +46,7 @@ fn vni_words() {
 }
 #[test]
 fn backspace_keeps_sync() {
-    assert_eq!(telex("toans\u{8}"), "tóa");
+    assert_eq!(telex("toans\u{8}"), "toá");
     assert_eq!(telex("vieetj\u{8}\u{8}n "), "vin ");
 }
 #[test]
@@ -285,7 +285,7 @@ fn random_keys_every_option() {
 #[test]
 fn shorthand_reference() {
     let mut bad = vec![];
-    for (k, w) in [("nga8d", "ngoắt"), ("nga8d5", "ngoặt"), ("ha8s5", "hoặc"), ("nga8s", "ngoắc"), ("xa8l", "xoăn"), ("ka8v", "khoăm"), ("ha8z4", "hoẵng"), ("ka8z1", "khoắng"), ("ka6d", "khuất"), ("la6d5", "luật"), ("ka6l", "khuân"), ("ta6l2", "tuần"), ("ba6g", "bâng"), ("ka6z", "khuâng"), ("koa3", "khỏa"), ("ked", "khoét"), ("loe2", "lòe"), ("led5", "loẹt"), ("hel", "hoen"), ("ngev", "ngoem"), ("ngev1", "ngoém"), ("ngew3", "ngoẻo"), ("fid5", "phiệt"), ("id", "yết"), ("kid", "khiết"), ("zid5", "diệt"), ("kif", "khiếp"), ("ngif5", "nghiệp"), ("zif5", "diệp"), ("tis", "tiếc"), ("vis5", "việc"), ("fil", "phiên"), ("il1", "yến"), ("qil", "quyên"), ("til2", "tiền"), ("fiv1", "phiếm"), ("iv3", "yểm"), ("ngiv", "nghiêm"), ("iz", "yêng"), ("jiz1", "giếng"), ("ngiz", "nghiêng"), ("fiw1", "phiếu"), ("iw1", "yếu"), ("nhiw2", "nhiều"), ("kod", "khoát"), ("lod5", "loạt"), ("ngof", "ngoáp"), ("kos", "khoác"), ("tos5", "toạc"), ("hol2", "hoàn"), ("tol2", "toàn"), ("kol", "khoan"), ("ngov5", "ngoạm"), ("hoz2", "hoàng"), ("koz3", "khoảng"), ("koj1", "khoái"), ("ngoj2", "ngoài"), ("laj", "loay"), ("haj", "hoay"), ("ngow", "ngoao"), ("ho7d5", "huợt"), ("ho7l4", "huỡn"), ("nud", "nuốt"), ("rud5", "ruột"), ("cus", "cuốc"), ("thus5", "thuộc"), ("kul", "khuôn"), ("lul", "luôn"), ("mul1", "muốn"), ("luv5", "luộm"), ("thuv5", "thuộm"), ("nhuv1", "nhuốm"), ("uz1", "uống"), ("cuj1", "cuối"), ("lu7d", "lướt"), ("lu7d5", "lượt"), ("cu7f", "cướp"), ("fu7s", "phước"), ("zu7s5", "dược"), ("lu7l5", "lượn"), ("bu7v", "bươm"), ("bu7v1", "bướm"), ("fu7z", "phương"), ("gu7z", "gương"), ("tu7j", "tươi"), ("cu7j2", "cười"), ("ru7w5", "rượu"), ("kyd", "khuyết"), ("tyd", "tuyết"), ("tyd5", "tuyệt"), ("kyl", "khuyên"), ("lyl1", "luyến")] {
+    for (k, w) in [("nga8d", "ngoắt"), ("nga8d5", "ngoặt"), ("ha8s5", "hoặc"), ("nga8s", "ngoắc"), ("xa8l", "xoăn"), ("ka8v", "khoăm"), ("ha8z4", "hoẵng"), ("ka8z1", "khoắng"), ("ka6d", "khuất"), ("la6d5", "luật"), ("ka6l", "khuân"), ("ta6l2", "tuần"), ("ba6g", "bâng"), ("ka6z", "khuâng"), ("koa3", "khoả"), ("ked", "khoét"), ("loe2", "loè"), ("led5", "loẹt"), ("hel", "hoen"), ("ngev", "ngoem"), ("ngev1", "ngoém"), ("ngew3", "ngoẻo"), ("fid5", "phiệt"), ("id", "yết"), ("kid", "khiết"), ("zid5", "diệt"), ("kif", "khiếp"), ("ngif5", "nghiệp"), ("zif5", "diệp"), ("tis", "tiếc"), ("vis5", "việc"), ("fil", "phiên"), ("il1", "yến"), ("qil", "quyên"), ("til2", "tiền"), ("fiv1", "phiếm"), ("iv3", "yểm"), ("ngiv", "nghiêm"), ("iz", "yêng"), ("jiz1", "giếng"), ("ngiz", "nghiêng"), ("fiw1", "phiếu"), ("iw1", "yếu"), ("nhiw2", "nhiều"), ("kod", "khoát"), ("lod5", "loạt"), ("ngof", "ngoáp"), ("kos", "khoác"), ("tos5", "toạc"), ("hol2", "hoàn"), ("tol2", "toàn"), ("kol", "khoan"), ("ngov5", "ngoạm"), ("hoz2", "hoàng"), ("koz3", "khoảng"), ("koj1", "khoái"), ("ngoj2", "ngoài"), ("laj", "loay"), ("haj", "hoay"), ("ngow", "ngoao"), ("ho7d5", "huợt"), ("ho7l4", "huỡn"), ("nud", "nuốt"), ("rud5", "ruột"), ("cus", "cuốc"), ("thus5", "thuộc"), ("kul", "khuôn"), ("lul", "luôn"), ("mul1", "muốn"), ("luv5", "luộm"), ("thuv5", "thuộm"), ("nhuv1", "nhuốm"), ("uz1", "uống"), ("cuj1", "cuối"), ("lu7d", "lướt"), ("lu7d5", "lượt"), ("cu7f", "cướp"), ("fu7s", "phước"), ("zu7s5", "dược"), ("lu7l5", "lượn"), ("bu7v", "bươm"), ("bu7v1", "bướm"), ("fu7z", "phương"), ("gu7z", "gương"), ("tu7j", "tươi"), ("cu7j2", "cười"), ("ru7w5", "rượu"), ("kyd", "khuyết"), ("tyd", "tuyết"), ("tyd5", "tuyệt"), ("kyl", "khuyên"), ("lyl1", "luyến")] {
         let o = Options { shorthand: true, keymap: Method::Vni.keymap(), ..Default::default() };
         let got = ty(o, &format!("{k} "));
         if got.trim_end() != w { bad.push(format!("{k}: {got}!= {w}")); }
@@ -348,4 +348,24 @@ fn multiline_macros() {
     assert!(t.set("w", "một\r\nhai"));
     assert_eq!(t.expand("w", true).unwrap(), "một\nhai");
     assert_eq!(MacroTable::parse("a=x\\ny").items[0].1, "x\ny");
+}
+
+/// Quyết định 1989/QĐ-BGDĐT năm 2018, Điều 8: dấu thanh đặt ở âm chính.
+#[test]
+fn textbook_tones() {
+    for (k, w) in [
+        ("mais nhaf hoaf nhacj quys hoas thuyr thur manhj khoer tris tueej ", "mái nhà hoà nhạc quý hoá thuỷ thủ mạnh khoẻ trí tuệ "),
+        ("bifa luaj luwar bieenr thuyeenf nhuoomj dduowcj ", "bìa lụa lửa biển thuyền nhuộm được "),
+        ("uyr ban, toaf nhaf, loef, khuyru tay, huychj, ngoaif, xoays, quaf ", "uỷ ban, toà nhà, loè, khuỷu tay, huỵch, ngoài, xoáy, quà "),
+    ] { assert_eq!(telex(k), w, "{k}"); }
+    let old = Options { modern_tone: false, ..Default::default() };
+    assert_eq!(ty(old, "hoaf khoer thuyr quys "), "hòa khỏe thủy quý ");
+    // Mọi phụ âm đầu và mọi dấu, gõ dấu cuối từ lẫn ngay sau nguyên âm.
+    for i in ["", "h", "kh", "l", "ng", "t", "th", "x"] {
+        for (r, v) in [("oa", "àáảãạ"), ("oe", "èéẻẽẹ"), ("uy", "ỳýỷỹỵ")] {
+            for (t, c) in "fsrxj".chars().zip(v.chars()) {
+                assert_eq!(telex(&format!("{i}{r}{t} ")), format!("{i}{}{c} ", &r[..1]));
+            }
+        }
+    }
 }

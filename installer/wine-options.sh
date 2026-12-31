@@ -15,6 +15,9 @@ go() {
 }
 E=daukey-test.exe
 go "" chuot-caps
+# Kiểu mới là mặc định, kể cả với tệp của bản cũ; lựa chọn đã lưu ở bản mới thì được giữ.
+go "dau_kieu_moi=0" go "hoaf thuyr khoer " "hoà thuỷ khoẻ"
+go "ban_cau_hinh=2;dau_kieu_moi=0" go "hoaf thuyr khoer " "hòa thủy khỏe"
 go "toc_ky=1" go "fair laf uggs cuiis nguwiif tilf dduwggf " "phải là uống cuối người tiền đường"
 go "toc_ky=1;kieu_go=vni" go "ngu7j2 fu7z vis5 " "người phương việc"
 go "kieu_go=viqr" go "tie^'ng Vie^.t (ho?i) " "tiếng Việt (hỏi)"

@@ -14,7 +14,7 @@ use api::*;
 use std::{thread::sleep, time::{Duration, Instant}};
 
 const LINES: &[(&str, &str)] = &[
-    ("Coongj hoaf xax hooij chur nghiax Vieetj Nam", "Cộng hòa xã hội chủ nghĩa Việt Nam"),
+    ("Coongj hoaf xax hooij chur nghiax Vieetj Nam", "Cộng hoà xã hội chủ nghĩa Việt Nam"),
     ("DDuwowngf ddi khos khawn vif ngawn soong cachs nuis", "Đường đi khó khăn vì ngăn sông cách núi"),
     ("DDuwowngf ddeens truwowngf", "Đường đến trường"),
     ("nguwowif nguwowif ddeeuf quyeets taam chieens thawngs", "người người đều quyết tâm chiến thắng"),

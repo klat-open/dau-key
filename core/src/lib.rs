@@ -58,7 +58,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { keymap: Method::Telex.keymap(), charset: Charset::Unicode, vietnamese: true, modern_tone: false,
+        Options { keymap: Method::Telex.keymap(), charset: Charset::Unicode, vietnamese: true, modern_tone: true,
                   spell: true, restore_invalid: true, free_marking: true, loose_initials: false, brackets: false,
                   macros: true, macros_always: true, macros_case: true, quick_consonants: false, quick_start: false,
                   quick_end: false, auto_sac: false, shorthand: false, auto_cap: false, double_space: false, fix_tone: false, keep_words: true }

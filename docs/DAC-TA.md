@@ -102,7 +102,7 @@ Với VIQR, dấu `\` giữ nguyên phím sau nó, ví dụ `ban\.` cho "ban.".
 1. Dấu được gõ ở bất kỳ vị trí nào trong từ, miễn là từ vẫn là âm tiết tiếng Việt hợp lệ hoặc đang gõ dở.
 2. Dấu thanh đặt trên nguyên âm có dấu mũ, móc hoặc trăng, nếu có. Với "ươ" là chữ "ơ".
 3. Nếu không có nguyên âm đó: từ có phụ âm cuối thì đặt ở nguyên âm thứ hai; cụm ba nguyên âm thì đặt ở giữa; còn lại đặt ở nguyên âm đầu.
-4. Kiểu mới đặt "hoà", "thuý". Kiểu cũ đặt "hòa", "thúy" và là mặc định.
+4. Kiểu mới đặt dấu trên âm chính: "hoà", "khoẻ", "thuý". Đây là mặc định, theo Điều 8 của Quyết định 1989/QĐ-BGDĐT năm 2018 về chính tả trong sách giáo khoa. Kiểu cũ đặt "hòa", "khỏe", "thúy". Hai kiểu chỉ khác nhau ở các vần oa, oe, uy không có phụ âm cuối.
 5. "qu" và "gi" được tính là phụ âm đầu khi có nguyên âm theo sau.
 6. "ưo" hoặc "uơ" có chữ theo sau thì tự thành "ươ".
 7. Gõ lại phím dấu lần nữa thì hủy dấu, và phần còn lại của từ được giữ nguyên văn. Ví dụ `tesst` cho "test", `xooong` cho "xoong".
@@ -316,7 +316,7 @@ Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất 
 | `bang_ma` | `unicode`, `to_hop`, `tcvn3`, `vni`, `viqr`, `viscii`, `utf8`, `ncr`, `ncr_hex`, `c`, `vps`, `vietware_x` | `unicode` |
 | `kieu_rieng` | Kiểu gõ riêng, dạng `phím=tác dụng` | Như Telex |
 | `tieng_viet` | Gõ tiếng Việt | 1 |
-| `dau_kieu_moi` | Đặt dấu kiểu mới (hoà, thuý) | 0 |
+| `dau_kieu_moi` | Đặt dấu kiểu mới (hoà, thuý). Tệp của bản trước 0.3.5 (không có dòng `ban_cau_hinh`) được chuyển sang 1 | 1 |
 | `kiem_tra_chinh_ta` | Kiểm tra chính tả khi bỏ dấu | 1 |
 | `khoi_phuc_tu_sai` | Tự trả lại phím gốc với từ sai | 1 |
 | `go_tu_do` | Gõ dấu ở vị trí bất kỳ trong từ | 1 |
@@ -382,9 +382,9 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 
 | Tầng | Nội dung | Kết quả ngày 31/12/2026 |
 | --- | --- | --- |
-| Lõi | 26 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
+| Lõi | 27 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
-| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 28 phép thử, sai 0 |
+| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 30 phép thử, sai 0 |
 | Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, đổi nền, lưu và xóa cấu hình riêng, nhập và xuất từng phần, nhập tệp gõ tắt UniKey | Đạt |
 | Độ trễ hệ thống | Wine x64, `daukey-test do-tre`, trễ nhất của phím và chuột khi mở ứng dụng / đổi nền / mở lại bảng | 4,7 / 2,8 / 12,5 ms (bản 0.3.3: 467 / 67 / 357 ms) |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
