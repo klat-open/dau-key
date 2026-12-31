@@ -52,14 +52,21 @@ pub fn menus(choice: usize) {
         core::mem::transmute::<usize, unsafe extern "system" fn()>(flush)();
     }
 }
-/// Thanh tiêu đề tối (Windows 10 1809 trở lên; bản cũ bỏ qua).
-pub fn title(h: H) {
+/// Thanh tiêu đề tối hoặc sáng (Windows 10 1809 trở lên; bản cũ bỏ qua).
+pub fn title(h: H, dark: bool) {
     unsafe {
         let m = LoadLibraryW(w("dwmapi.dll").as_ptr());
         let f = GetProcAddress(m, c"DwmSetWindowAttribute".as_ptr() as usize);
         if f == 0 { return; }
         let f = core::mem::transmute::<usize, unsafe extern "system" fn(H, u32, *const i32, u32) -> i32>(f);
-        if f(h, 20, &1, 4) != 0 { f(h, 19, &1, 4); }
+        let on = dark as i32;
+        if f(h, 20, &on, 4) != 0 { f(h, 19, &on, 4); }
+        // Windows 10 chỉ vẽ lại thanh tiêu đề khi cửa sổ đổi trạng thái.
+        if IsWindowVisible(h) != 0 {
+            let active = (GetForegroundWindow() == h) as usize;
+            SendMessageW(h, 0x86, 1 - active, 0);
+            SendMessageW(h, 0x86, active, 0);
+        }
     }
 }
 /// Gắn cách vẽ tối cho một ô vừa tạo.

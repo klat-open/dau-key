@@ -124,6 +124,8 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn DrawFocusRect(d: H, r: *const RECT) -> i32;
     pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
     pub fn GetFocus() -> H;
+    pub fn GetParent(h: H) -> H;
+    pub fn RedrawWindow(h: H, r: *const RECT, g: H, f: u32) -> i32;
     pub fn GetDlgCtrlID(h: H) -> i32;
     pub fn GetSysColor(i: i32) -> u32;
     pub fn GetWindow(h: H, c: u32) -> H;

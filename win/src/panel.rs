@@ -4,10 +4,10 @@ use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTa
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
 
-struct Ui { hwnd: H, page: usize, items: Vec<(usize, H)>, loading: bool, dark: bool }
+struct Ui { hwnd: H, font: H, page: usize, items: Vec<(usize, H)>, loading: bool, dark: bool }
 struct Cell(RefCell<Ui>);
 unsafe impl Sync for Cell {} // chỉ luồng chính dùng
-static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, page: 0, items: Vec::new(), loading: false, dark: false }));
+static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, font: 0, page: 0, items: Vec::new(), loading: false, dark: false }));
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R { f(&mut UI.0.borrow_mut()) }
 pub fn hwnd() -> H { ui(|u| u.hwnd) }
 
@@ -111,17 +111,30 @@ fn build() {
         let dpi = GetDeviceCaps(dc, 88);
         ReleaseDC(0, dc);
         let px = move |v: i32| v * dpi / 96;
-        let font = CreateFontW(-px(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, w("Segoe UI").as_ptr());
+        if ui(|u| u.font) == 0 {
+            let f = CreateFontW(-px(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, w("Segoe UI").as_ptr());
+            ui(|u| u.font = f);
+        }
         let mut r = RECT { l: 0, t: 0, r: px(640), b: px(480) };
-        const STYLE: u32 = 0x00CA_0000; // tiêu đề, đóng, thu nhỏ
+        const STYLE: u32 = 0x02CA_0000; // tiêu đề, đóng, thu nhỏ; không vẽ nền đè lên các ô
         AdjustWindowRect(&mut r, STYLE, 0);
         let (ww, hh) = (r.r - r.l, r.b - r.t);
         let (x, y) = ((GetSystemMetrics(0) - ww) / 2, (GetSystemMetrics(1) - hh).max(0) / 2);
-        let d = CreateWindowExW(0x10000, class.as_ptr(), w(t("Dấu Key - Bảng điều khiển", "Dấu Key - Control panel")).as_ptr(), STYLE, x, y, ww, hh, 0, 0, inst, 0);
-        let look = app(|a| a.cfg.theme).unwrap_or(0);
-        let dark = theme::is_dark(look);
-        ui(|u| { u.hwnd = d; u.items.clear(); u.dark = dark; });
-        if dark { theme::title(d); }
+        let d = CreateWindowExW(0x10000, class.as_ptr(), core::ptr::null(), STYLE, x, y, ww, hh, 0, 0, inst, 0);
+        ui(|u| u.hwnd = d);
+        fill_window(d, dpi);
+    }
+}
+
+/// Tạo mọi ô trong cửa sổ theo ngôn ngữ và nền đang chọn.
+fn fill_window(d: H, dpi: i32) {
+    unsafe {
+        let inst = GetModuleHandleW(core::ptr::null());
+        let px = move |v: i32| v * dpi / 96;
+        let dark = theme::is_dark(app(|a| a.cfg.theme).unwrap_or(0));
+        let (font, was) = ui(|u| { u.items.clear(); (u.font, core::mem::replace(&mut u.dark, dark)) });
+        SetWindowTextW(d, w(t("Dấu Key - Bảng điều khiển", "Dấu Key - Control panel")).as_ptr());
+        if dark != was || dark { theme::title(d, dark); }
 
         let make = |p: usize, class: &str, label: &str, style: u32, ex: u32, id: i32, r: [i32; 4]| {
             // Trang 99: luôn hiện (thanh thẻ và nút dưới cùng).
@@ -260,7 +273,7 @@ fn build() {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.1  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.2  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
@@ -278,6 +291,7 @@ fn build() {
         // Chú thích khi rê chuột. Nút biểu tượng cũng mang chữ này để trình đọc màn hình đọc được.
         let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
         if dark { SetWindowTheme(tip, w("DarkMode_Explorer").as_ptr(), core::ptr::null()); }
+        ui(|u| u.items.push((99, tip)));
         let hint = |id: i32, s: &str| {
             let s = w(s);
             let i = TOOLINFO { size: core::mem::size_of::<TOOLINFO>() as u32, flags: 0x11, hwnd: d, id: GetDlgItem(d, id) as usize, rc: RECT::default(), inst: 0, text: s.as_ptr(), l: 0 };
@@ -585,6 +599,47 @@ fn close() {
     unsafe { DestroyWindow(h); }
 }
 
+/// Đổi ngôn ngữ hoặc nền ngay trong cửa sổ đang mở: thay các ô bên trong, giữ thẻ, tiêu điểm và nội dung đang nhập dở.
+unsafe fn remake(h: H) {
+    // Các ô không gắn với cấu hình nên phải tự nhớ. Ô có cấu hình đã lưu khi mất tiêu điểm.
+    const TEXTS: [i32; 6] = [SHORT, FULL, SRC, DST, TRY, APPS];
+    let mut at = GetFocus();
+    if at != 0 && GetParent(at) != h { at = GetParent(at); } // ô nhập nằm trong ô chọn
+    let focus = GetDlgCtrlID(at);
+    let mut range = (0u32, 0u32);
+    if TEXTS.contains(&focus) { msg(focus, 0xB0, &mut range.0 as *mut _ as usize, &mut range.1 as *mut _ as isize); }
+    SetFocus(h);
+    let texts = TEXTS.map(text);
+    let checks: Parts = parts();
+    let clear = msg(CLEAR, 0xF0, 0, 0);
+    let rules: [usize; N_COL] = core::array::from_fn(|c| msg(RULE + c as i32, 0x147, 0, 0).max(0) as usize);
+    let lists = [LIST, RULES].map(|l| (l, msg(l, 0x188, 0, 0), msg(l, 0x18E, 0, 0)));
+    let (page, old) = ui(|u| { u.loading = true; (u.page, core::mem::take(&mut u.items)) });
+
+    // Ngừng vẽ cho tới khi mọi ô đã xong, để không thấy nháy.
+    SendMessageW(h, 0xB, 0, 0);
+    for (_, c) in old { DestroyWindow(c); }
+    let dc = GetDC(0);
+    let dpi = GetDeviceCaps(dc, 88);
+    ReleaseDC(0, dc);
+    fill_window(h, dpi);
+    show(page);
+    refresh();
+    ui(|u| u.loading = true);
+    for (id, s) in TEXTS.iter().zip(&texts) { put(*id, s); }
+    for (i, on) in checks.iter().enumerate() { msg(PART + i as i32, 0xF1, *on as usize, 0); }
+    msg(CLEAR, 0xF1, clear as usize, 0);
+    for (c, i) in rules.iter().enumerate() { msg(RULE + c as i32, 0x14E, *i, 0); }
+    for (l, i, top) in lists { msg(l, 0x186, i as usize, 0); msg(l, 0x197, top as usize, 0); }
+    if focus > 0 {
+        SetFocus(item(focus));
+        if TEXTS.contains(&focus) { msg(focus, 0xB1, range.0 as usize, range.1 as isize); }
+    }
+    ui(|u| u.loading = false);
+    SendMessageW(h, 0xB, 1, 0);
+    RedrawWindow(h, core::ptr::null(), 0, 0x585); // xóa nền, vẽ khung và mọi ô ngay lập tức
+}
+
 unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
     if ui(|u| u.dark) { if let Some(r) = theme::answer(h, m, wp, lp) { return r; } }
     match m {
@@ -602,16 +657,7 @@ unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
         // Đổi sang cửa sổ khác thì thôi chờ phím tắt mới.
         6 if wp & 0xFFFF == 0 => { if app(|a| a.capture.take().is_some()) == Some(true) { changed(); } return DefWindowProcW(h, m, wp, lp); }
         WM_REFRESH => refresh(),
-        WM_REBUILD => {
-            let p = ui(|u| u.page);
-            let focus = GetDlgCtrlID(GetFocus());
-            let mut r = RECT::default();
-            GetWindowRect(h, &mut r);
-            close();
-            open(p);
-            if (THEME..=102).contains(&focus) || focus == LANGUAGE { SetFocus(item(focus)); }
-            SetWindowPos(hwnd(), 0, r.l, r.t, 0, 0, 0x15); // giữ cỡ, thứ tự, không cướp tiêu điểm
-        }
+        WM_REBUILD => remake(h),
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     0
