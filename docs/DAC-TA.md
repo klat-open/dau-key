@@ -139,7 +139,10 @@ Danh sách ứng dụng dùng cách hủy gợi ý nằm ở khóa `ung_dung_goi
 
 ### 7.1 Biểu tượng cạnh đồng hồ
 
-- "V" nền đỏ: tiếng Việt. "E" nền xám: tiếng Anh.
+- Hình phím bàn phím: "V" trắng với dấu sắc vàng trên nền đỏ là tiếng Việt, "E" trắng trên nền xanh là tiếng Anh.
+- Biểu tượng ứng dụng là phím đỏ có chữ "ấ". Nguồn vẽ: `win/icons/make.py`.
+- Có cỡ 16, 20, 24 và 32 điểm ảnh, chọn theo độ phân giải màn hình.
+- Tự hiện lại khi Explorer khởi động lại.
 - Bấm chuột trái: đổi Anh/Việt. Bấm chuột phải: mở menu.
 - Menu gồm: gõ tiếng Việt, Telex, VNI, gõ tắt, gõ tắt phụ âm, sửa bảng gõ tắt, phím tắt, nạp lại cấu hình, đặt dấu kiểu mới, khởi động cùng Windows, thoát.
 
@@ -155,7 +158,7 @@ Danh sách ứng dụng dùng cách hủy gợi ý nằm ở khóa `ung_dung_goi
 
 1. Phím đang dùng cho chức năng khác thì bị từ chối, kèm tên chức năng đó.
 2. Phím tắt phải có Ctrl, Alt hoặc Win, hoặc là F1 đến F12. Tổ hợp chỉ gồm phím bổ trợ phải có ít nhất hai phím.
-3. Tổ hợp chỉ gồm phím bổ trợ kích hoạt khi nhả phím, và chỉ khi chưa bấm phím nào khác. Vì vậy Ctrl+Shift+T không làm đổi chế độ gõ.
+3. Tổ hợp chỉ gồm phím bổ trợ kích hoạt khi nhả phím, và chỉ khi chưa bấm phím hay chuột nào khác. Vì vậy Ctrl+Shift+T không làm đổi chế độ gõ.
 4. Nếu tệp cấu hình bị sửa tay thành trùng, chức năng đứng trước giữ phím.
 
 ### 7.3 Bộ gõ khác đang chạy
@@ -196,10 +199,10 @@ Tệp cấu hình được ghi ra tệp tạm rồi thay thế, để mất đi�
 
 | Tệp | x64 | x86 |
 | --- | --- | --- |
-| `daukey.exe` | 81 KB | 85 KB |
-| Portable (zip) | 47 KB | 52 KB |
-| Bộ cài | 192 KB | 197 KB |
-| Sau khi cài | 202 KB | 206 KB |
+| `daukey.exe` | 124 KB | 127 KB |
+| Portable (zip) | 59 KB | 64 KB |
+| Bộ cài | 201 KB | 206 KB |
+| Sau khi cài | 251 KB | 254 KB |
 
 Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
 

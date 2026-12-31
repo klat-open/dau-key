@@ -21,7 +21,6 @@ pub type W = *const u16;
     pub iflags: u32, pub guid: [u8; 16], pub balloon: H }
 #[repr(C)] pub struct PROCESSENTRY32W { pub size: u32, pub usage: u32, pub pid: u32, pub heap: usize, pub module: u32,
     pub threads: u32, pub parent: u32, pub pri: i32, pub flags: u32, pub exe: [u16; 260] }
-#[repr(C)] pub struct ICONINFO { pub icon: i32, pub x: u32, pub y: u32, pub mask: H, pub color: H }
 #[repr(C)] pub struct RECT { pub l: i32, pub t: i32, pub r: i32, pub b: i32 }
 
 pub type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
@@ -51,6 +50,9 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn CreateWindowExW(ex: u32, c: W, n: W, s: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, d: isize) -> H;
     pub fn DefWindowProcW(h: H, m: u32, w: usize, l: isize) -> isize;
     pub fn DestroyWindow(h: H) -> i32;
+    pub fn LoadIconW(i: H, n: usize) -> H;
+    pub fn LoadImageW(i: H, n: usize, t: u32, w: i32, h: i32, f: u32) -> H;
+    pub fn GetSystemMetrics(i: i32) -> i32;
     pub fn LoadCursorW(i: H, n: usize) -> H;
     pub fn SetFocus(h: H) -> H;
     pub fn GetWindowTextLengthW(h: H) -> i32;
@@ -66,9 +68,6 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn GetCursorPos(p: *mut POINT) -> i32;
     pub fn GetDC(h: H) -> H;
     pub fn ReleaseDC(h: H, d: H) -> i32;
-    pub fn FillRect(d: H, r: *const RECT, b: H) -> i32;
-    pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
-    pub fn CreateIconIndirect(i: *const ICONINFO) -> H;
     pub fn OpenClipboard(h: H) -> i32;
     pub fn CloseClipboard() -> i32;
     pub fn GetClipboardSequenceNumber() -> u32;
@@ -109,16 +108,7 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn ShellExecuteW(h: H, v: W, f: W, a: W, d: W, s: i32) -> H;
 }
 #[link(name = "gdi32")] extern "system" {
-    pub fn CreateCompatibleDC(d: H) -> H;
-    pub fn CreateCompatibleBitmap(d: H, w: i32, h: i32) -> H;
-    pub fn CreateBitmap(w: i32, h: i32, p: u32, b: u32, d: *const u8) -> H;
-    pub fn SelectObject(d: H, o: H) -> H;
-    pub fn DeleteObject(o: H) -> i32;
-    pub fn GetStockObject(i: i32) -> H;
-    pub fn DeleteDC(d: H) -> i32;
-    pub fn CreateSolidBrush(c: u32) -> H;
-    pub fn SetTextColor(d: H, c: u32) -> u32;
-    pub fn SetBkMode(d: H, m: i32) -> i32;
+    pub fn GetDeviceCaps(d: H, i: i32) -> i32;
     pub fn CreateFontW(h: i32, w: i32, e: i32, o: i32, wt: i32, i: u32, u: u32, s: u32, c: u32, op: u32, cp: u32, q: u32, p: u32, n: W) -> H;
 }
 #[link(name = "advapi32")] extern "system" {

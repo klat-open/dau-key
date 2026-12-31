@@ -6,4 +6,14 @@ fn main() {
     for a in ["-nostartfiles", "-Wl,--subsystem,windows:6.1", "-lmsvcrt", "-lgcc"] {
         println!("cargo:rustc-link-arg-bin=daukey={a}");
     }
+
+    // Biểu tượng và manifest, nhúng bằng windres của mingw.
+    println!("cargo:rerun-if-changed=daukey.rc");
+    println!("cargo:rerun-if-changed=daukey.manifest");
+    println!("cargo:rerun-if-changed=icons");
+    let out = format!("{}/daukey.res.o", std::env::var("OUT_DIR").unwrap());
+    let windres = if x86 { "i686-w64-mingw32-windres" } else { "x86_64-w64-mingw32-windres" };
+    let ok = std::process::Command::new(windres).args(["daukey.rc", "-O", "coff", "-o", &out]).status();
+    assert!(ok.is_ok_and(|s| s.success()), "không chạy được {windres}");
+    println!("cargo:rustc-link-arg-bin=daukey={out}");
 }

@@ -18,6 +18,8 @@ OutFile "${OUT}"
 !endif
 !include MultiUser.nsh
 !include MUI2.nsh
+!define MUI_ICON "../win/icons/app.ico"
+!define MUI_UNICON "../win/icons/app.ico"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DauKey"
 !insertmacro MULTIUSER_PAGE_INSTALLMODE
 !insertmacro MUI_PAGE_COMPONENTS

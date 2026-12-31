@@ -25,7 +25,7 @@ const OPEN_DIALOG: usize = 99;
 /// Phím tắt vừa ghi được: `w` = chức năng, `l` = mods << 8 | key.
 const WM_CAPTURED: u32 = 0x8003;
 
-struct App { eng: Engine, cfg: Config, hwnd: H, fg: H, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>, dlg: H, rows: [H; 5], icons: [H; 2], hooks: [H; 2] }
+struct App { taskbar: u32, eng: Engine, cfg: Config, hwnd: H, fg: H, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>, dlg: H, rows: [H; 5], icons: [H; 2], hooks: [H; 2] }
 /// Chỉ luồng chính chạm vào: hook và cửa sổ đều được gọi trên luồng này.
 struct Main(RefCell<Option<App>>);
 unsafe impl Sync for Main {}
@@ -202,7 +202,7 @@ unsafe extern "system" fn kbd(code: i32, wp: usize, lp: isize) -> isize {
     CallNextHookEx(0, code, wp, lp)
 }
 unsafe extern "system" fn mouse(code: i32, wp: usize, lp: isize) -> isize {
-    if code == 0 && matches!(wp, 0x201 | 0x204 | 0x207) { app(|a| a.eng.reset()); }
+    if code == 0 && matches!(wp, 0x201 | 0x204 | 0x207) { app(|a| { a.eng.reset(); a.chord = 0; }); }
     CallNextHookEx(0, code, wp, lp)
 }
 
@@ -283,9 +283,14 @@ fn menu(hwnd: H) {
 fn open_dialog() {
     if let Some(d) = app(|a| a.dlg).filter(|&d| d != 0) { unsafe { SetForegroundWindow(d); } return; }
     unsafe {
-        let make = |class: &str, text: &str, style: u32, x, y, wd, ht, parent, id: H| {
-            let c = CreateWindowExW(0, w(class).as_ptr(), w(text).as_ptr(), style, x, y, wd, ht, parent, id, 0, 0);
-            SendMessageW(c, 0x30, GetStockObject(17) as usize, 1);
+        let dc = GetDC(0);
+        let dpi = GetDeviceCaps(dc, 88);
+        ReleaseDC(0, dc);
+        let px = |v: i32| v * dpi / 96;
+        let font = CreateFontW(-px(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, w("Segoe UI").as_ptr());
+        let make = |class: &str, text: &str, style: u32, x: i32, y: i32, wd: i32, ht: i32, parent, id: H| {
+            let c = CreateWindowExW(0, w(class).as_ptr(), w(text).as_ptr(), style, px(x), px(y), px(wd), px(ht), parent, id, 0, 0);
+            SendMessageW(c, 0x30, font as usize, 1);
             c
         };
         let d = make("DauKey", "Phím tắt - Dấu Key", 0x10C8_0000, 200, 200, 470, 270, 0, 0);
@@ -343,34 +348,18 @@ unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
         0x10 if app(|a| a.dlg == h) == Some(true) => { app(|a| { a.dlg = 0; a.capture = None; }); DestroyWindow(h); }
         0x113 => { app(|a| a.rehook()); }
         0x10 => PostQuitMessage(0), // bộ cài yêu cầu thoát
+        // Explorer vừa khởi động lại: đặt lại biểu tượng.
+        _ if m >= 0xC000 && app(|a| a.hwnd == h && a.taskbar == m) == Some(true) => { app(|a| a.tray(0)); }
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     0
 }
 
-/// Vẽ biểu tượng "V"/"E" lúc chạy, không cần tệp .ico.
-fn icon(t: &str, color: u32) -> H {
+/// Biểu tượng nhúng trong tệp chạy, lấy đúng cỡ khay hệ thống theo độ phân giải màn hình.
+fn icon(id: usize) -> H {
     unsafe {
-        let screen = GetDC(0);
-        let dc = CreateCompatibleDC(screen);
-        let bmp = CreateCompatibleBitmap(screen, 32, 32);
-        let old = SelectObject(dc, bmp);
-        let mut r = RECT { l: 0, t: 0, r: 32, b: 32 };
-        let br = CreateSolidBrush(color);
-        FillRect(dc, &r, br);
-        DeleteObject(br);
-        let font = CreateFontW(-26, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, w("Segoe UI").as_ptr());
-        SelectObject(dc, font);
-        SetTextColor(dc, 0xFFFFFF);
-        SetBkMode(dc, 1);
-        DrawTextW(dc, w(t).as_ptr(), -1, &mut r, 0x25);
-        SelectObject(dc, old);
-        let mask = CreateBitmap(32, 32, 1, 1, [0u8; 128].as_ptr());
-        let i = CreateIconIndirect(&ICONINFO { icon: 1, x: 0, y: 0, mask, color: bmp });
-        for o in [bmp, mask, font] { DeleteObject(o); }
-        DeleteDC(dc);
-        ReleaseDC(0, screen);
-        i
+        let s = GetSystemMetrics(49);
+        LoadImageW(GetModuleHandleW(core::ptr::null()), id, 1, s, s, 0)
     }
 }
 
@@ -386,14 +375,14 @@ fn run() {
         if !rivals::resolve() { return; }
         let inst = GetModuleHandleW(core::ptr::null());
         let class = w("DauKey");
-        let wc = WNDCLASS { style: 0, proc_: wndproc, ce: 0, we: 0, inst, icon: 0, cursor: LoadCursorW(0, 32512), bg: 16, menu: core::ptr::null(), name: class.as_ptr() };
+        let wc = WNDCLASS { style: 0, proc_: wndproc, ce: 0, we: 0, inst, icon: LoadIconW(inst, 1), cursor: LoadCursorW(0, 32512), bg: 16, menu: core::ptr::null(), name: class.as_ptr() };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, inst, 0);
         let cfg = Config::load();
         let mut eng = Engine::new(cfg.opt.clone());
         eng.table = MacroTable::parse(&cfg.macros());
-        let mut a = App { eng, cfg, hwnd, fg: 0, suggest: false, excluded: false, chord: 0, capture: None, dlg: 0, rows: [0; 5],
-            icons: [icon("E", 0x808080), icon("V", 0x2020C8)], hooks: [0; 2] };
+        let mut a = App { taskbar: RegisterWindowMessageW(w("TaskbarCreated").as_ptr()), eng, cfg, hwnd, fg: 0, suggest: false, excluded: false, chord: 0, capture: None, dlg: 0, rows: [0; 5],
+            icons: [icon(2), icon(3)], hooks: [0; 2] };
         a.rehook();
         a.tray(0);
         *APP.0.borrow_mut() = Some(a);
