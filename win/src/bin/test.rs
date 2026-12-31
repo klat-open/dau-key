@@ -3,6 +3,7 @@
 //!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
 //!   daukey-test go "phím" "kết quả"         gõ một chuỗi bất kỳ vào ô chữ của công cụ
 //!   daukey-test nhieu-dong "phím" "dòng 1|dòng 2"  như go, trong ô nhiều dòng
+//!   daukey-test do-nen         đo thời gian đổi nền của bảng điều khiển đang mở
 //!   daukey-test vung-chon F9 "chữ" "kết quả"  chọn hết rồi nhấn Ctrl+Shift+F9
 //!   daukey-test dinh-dang F9    chuyển mã vùng chọn có định dạng trong ô RichEdit
 //!   daukey-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
@@ -187,6 +188,23 @@ fn main() {
             typed(&a[2], 5);
             pump(1000);
             check(read_edit().trim_end().replace("\r\n", "|").as_str(), &a[3]);
+        }
+        // Mỗi lần đổi nền chiếm luồng giao diện bao lâu. Lệnh gửi đồng bộ nên đo được cả phần vẽ.
+        "do-nen" => {
+            let h = unsafe { FindWindowW(w("DauKeyPanel").as_ptr(), core::ptr::null()) };
+            if h == 0 { println!("Hãy mở bảng điều khiển của Dấu Key trước."); return; }
+            let raw: Option<u32> = a.get(2).and_then(|x| u32::from_str_radix(x, 16).ok());
+            let mut v: Vec<f64> = (0..20).map(|i| {
+                let t = Instant::now();
+                unsafe { match raw { Some(m) => SendMessageW(h, m, 0, 0), None => SendMessageW(h, 0x111, 101 + i % 2, 0) }; }
+                let d = t.elapsed().as_secs_f64() * 1000.0;
+                sleep(Duration::from_millis(250));
+                d
+            }).collect();
+            if raw.is_none() { unsafe { SendMessageW(h, 0x111, 100, 0); } }
+            v.sort_by(f64::total_cmp);
+            println!("20 lần đổi nền: nhanh nhất {:.1} ms, giữa {:.1} ms, chậm nhất {:.1} ms", v[0], v[10], v[19]);
+            return;
         }
         "vung-chon" => {
             own_window(false);

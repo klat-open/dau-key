@@ -1,7 +1,13 @@
 //! Nền sáng hoặc tối cho bảng điều khiển và menu. Nền sáng dùng nguyên cách vẽ của Windows.
 use crate::api::*;
 use alloc::vec;
-use core::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+
+static DARK: AtomicBool = AtomicBool::new(false);
+/// Nền đang vẽ có tối không.
+pub fn dark() -> bool { DARK.load(Relaxed) }
+pub fn set_dark(on: bool) { DARK.store(on, Relaxed); }
 
 // Màu dạng 0x00BBGGRR.
 const BACK: u32 = 0x20_2020;
@@ -11,11 +17,12 @@ const HOT: u32 = 0x4A_4A4A;
 const LINE: u32 = 0x60_6060;
 const TEXT: u32 = 0xF0_F0F0;
 const DIM: u32 = 0xB8_B8B8;
+const EDGE: u32 = 0x96_9696; // viền ở nền sáng
 const ACCENT: u32 = 0x4A_4AE8; // đỏ của biểu tượng
 
 fn brush(c: u32) -> H {
-    static MADE: [AtomicIsize; 7] = [const { AtomicIsize::new(0) }; 7];
-    let i = [BACK, FIELD, BUTTON, HOT, LINE, TEXT, ACCENT].iter().position(|x| *x == c).unwrap_or(0);
+    static MADE: [AtomicIsize; 8] = [const { AtomicIsize::new(0) }; 8];
+    let i = [BACK, FIELD, BUTTON, HOT, LINE, TEXT, ACCENT, EDGE].iter().position(|x| *x == c).unwrap_or(0);
     let b = MADE[i].load(Relaxed);
     if b != 0 { return b; }
     let b = unsafe { CreateSolidBrush(c) };
@@ -62,23 +69,119 @@ pub fn title(h: H, dark: bool) {
         let on = dark as i32;
         if f(h, 20, &on, 4) != 0 { f(h, 19, &on, 4); }
         // Windows 10 chỉ vẽ lại thanh tiêu đề khi cửa sổ đổi trạng thái.
-        if IsWindowVisible(h) != 0 {
+        if build_number() < 22000 && IsWindowVisible(h) != 0 {
             let active = (GetForegroundWindow() == h) as usize;
             SendMessageW(h, 0x86, 1 - active, 0);
             SendMessageW(h, 0x86, active, 0);
         }
     }
 }
-/// Gắn cách vẽ tối cho một ô vừa tạo.
+/// Gắn cách vẽ của Dấu Key cho một ô vừa tạo. Ô không phải tạo lại khi đổi nền.
 pub fn control(h: H, class: &str) {
     unsafe {
         match class {
             "COMBOBOX" | "SysTabControl32" => { SetWindowSubclass(h, paint, 1, (class != "COMBOBOX") as usize); }
-            "EDIT" | "LISTBOX" => { SetWindowTheme(h, w("DarkMode_Explorer").as_ptr(), core::ptr::null()); }
+            "EDIT" | "LISTBOX" => { SetWindowSubclass(h, frame, 1, 0); }
             _ => {}
         }
     }
 }
+/// Thanh cuộn và chú thích theo nền.
+pub fn skin(h: H) {
+    let name = w("DarkMode_Explorer");
+    unsafe { SetWindowTheme(h, if dark() { name.as_ptr() } else { core::ptr::null() }, core::ptr::null()); }
+}
+/// Viền mảnh quanh ô chữ và danh sách.
+unsafe extern "system" fn frame(h: H, m: u32, wp: usize, lp: isize, _: usize, _: usize) -> isize {
+    let res = DefSubclassProc(h, m, wp, lp);
+    if m == 0x85 {
+        let mut r = RECT::default();
+        GetWindowRect(h, &mut r);
+        let dc = GetWindowDC(h);
+        FrameRect(dc, &RECT { l: 0, t: 0, r: r.r - r.l, b: r.b - r.t }, brush(if dark() { LINE } else { EDGE }));
+        ReleaseDC(h, dc);
+    }
+    res
+}
+
+/// Ảnh chụp nền cũ, nằm trên cửa sổ và mờ dần trong lúc nền mới đã vẽ xong ở dưới.
+struct Fade { win: H, dc: H, bmp: H, old: H, start: u32, quick: bool }
+struct Slot(RefCell<Option<Fade>>);
+unsafe impl Sync for Slot {} // chỉ luồng chính dùng
+static FADE: Slot = Slot(RefCell::new(None));
+pub const FADE_TIMER: usize = 77;
+const FADE_MS: u32 = 160;
+
+/// Vẽ ảnh chụp. Windows giữ lại nên lúc mờ dần chỉ phải đổi độ trong, không vẽ lại.
+unsafe extern "system" fn photo(h: H, m: u32, wp: usize, lp: isize, _: usize, dc: usize) -> isize {
+    match m {
+        0x14 => 1,
+        0xF => {
+            let mut p: PAINTSTRUCT = core::mem::zeroed();
+            let to = BeginPaint(h, &mut p);
+            BitBlt(to, p.rc.l, p.rc.t, p.rc.r - p.rc.l, p.rc.b - p.rc.t, dc as H, p.rc.l, p.rc.t, 0xCC_0020);
+            EndPaint(h, &p);
+            0
+        }
+        _ => DefSubclassProc(h, m, wp, lp),
+    }
+}
+/// Gọi trước khi đổi màu.
+pub unsafe fn fade_begin(h: H) {
+    fade_end(h);
+    // Người dùng tắt hiệu ứng trong Windows thì ảnh chỉ che lúc đang vẽ, không mờ dần.
+    let mut on = 1;
+    SystemParametersInfoW(0x1042, 0, &mut on, 0);
+    if IsWindowVisible(h) == 0 || IsIconic(h) != 0 { return; }
+    let mut r = RECT::default();
+    GetClientRect(h, &mut r);
+    let mut at = POINT::default();
+    MapWindowPoints(0, h, &mut at, 1);
+    let size = POINT { x: r.r, y: r.b };
+    let src = GetDCEx(h, 0, 2); // gồm cả các ô bên trong
+    let dc = CreateCompatibleDC(src);
+    let bmp = CreateCompatibleBitmap(src, size.x, size.y);
+    let old = SelectObject(dc, bmp);
+    BitBlt(dc, 0, 0, size.x, size.y, src, 0, 0, 0xCC_0020);
+    ReleaseDC(h, src);
+    // Trong suốt với chuột, không nhận tiêu điểm, không hiện trên thanh tác vụ.
+    let win = CreateWindowExW(0x0808_00A0, w("STATIC").as_ptr(), core::ptr::null(), 0x8000_0000, -at.x, -at.y, size.x, size.y, h, 0, 0, 0);
+    let f = Fade { win, dc, bmp, old, start: 0, quick: on == 0 };
+    SetWindowSubclass(win, photo, 1, dc as usize);
+    // Vẽ xong mới cho thấy, để không lóe khung trống.
+    SetLayeredWindowAttributes(win, 0, 0, 2);
+    ShowWindow(win, 4);
+    UpdateWindow(win);
+    SetLayeredWindowAttributes(win, 0, 255, 2);
+    *FADE.0.borrow_mut() = Some(f);
+}
+/// Gọi sau khi đã vẽ xong nền mới.
+pub unsafe fn fade_go(h: H) {
+    let quick = FADE.0.borrow().as_ref().is_some_and(|f| f.quick);
+    if quick { return fade_end(h); }
+    if let Some(f) = FADE.0.borrow_mut().as_mut() {
+        f.start = GetTickCount();
+        SetTimer(h, FADE_TIMER, 10, 0);
+    }
+}
+pub unsafe fn fade_step(h: H) {
+    let gone = FADE.0.borrow().as_ref().map_or(FADE_MS, |f| {
+        let t = GetTickCount().wrapping_sub(f.start).min(FADE_MS);
+        let left = FADE_MS - t;
+        SetLayeredWindowAttributes(f.win, 0, (255 * left * left / (FADE_MS * FADE_MS)) as u8, 2); // nhanh lúc đầu, chậm dần
+        t
+    });
+    if gone >= FADE_MS { fade_end(h); }
+}
+pub unsafe fn fade_end(h: H) {
+    let Some(f) = FADE.0.borrow_mut().take() else { return };
+    KillTimer(h, FADE_TIMER);
+    DestroyWindow(f.win);
+    SelectObject(f.dc, f.old);
+    DeleteObject(f.bmp);
+    DeleteDC(f.dc);
+}
+
 /// Trả lời các thông điệp hỏi màu của bảng điều khiển. None: để Windows xử lý.
 pub unsafe fn answer(h: H, m: u32, wp: usize, lp: isize) -> Option<isize> {
     match m {
@@ -155,6 +258,7 @@ unsafe fn button(d: &NMCUSTOMDRAW) {
 
 /// Vẽ lại ô chọn và thanh thẻ, vì Windows không có bản tối cho chúng.
 unsafe extern "system" fn paint(h: H, m: u32, wp: usize, lp: isize, _: usize, tabs: usize) -> isize {
+    if !dark() { return DefSubclassProc(h, m, wp, lp); }
     match m {
         0x14 => return 1,
         0xF => {
@@ -229,14 +333,25 @@ pub unsafe fn icon(d: &DRAWITEM, kind: usize, on: bool, dark: bool) {
     let n = (r.b - r.t) * 18 / 28;
     let (x0, y0) = ((r.l + r.r - n) / 2, (r.t + r.b - n) / 2);
     let k = 24.0 / (n * 4) as f32;
+    // Chấm từng điểm vào ảnh trong bộ nhớ rồi chép một lần: chấm thẳng lên cửa sổ rất chậm.
+    let mem = CreateCompatibleDC(d.dc);
+    let bmp = CreateCompatibleBitmap(d.dc, n, n);
+    let old = SelectObject(mem, bmp);
+    let b = CreateSolidBrush(back);
+    FillRect(mem, &RECT { l: 0, t: 0, r: n, b: n }, b);
+    DeleteObject(b);
     for y in 0..n {
         for x in 0..n {
             let hit = (0..16).filter(|s| shape(kind, ((x * 4 + s % 4) as f32 + 0.5) * k - 12.0, ((y * 4 + s / 4) as f32 + 0.5) * k - 12.0)).count() as u32;
             if hit == 0 { continue; }
             let mix = |sh: u32| (((back >> sh & 255) * (16 - hit) + (ink >> sh & 255) * hit) / 16) << sh;
-            SetPixelV(d.dc, x0 + x, y0 + y, mix(0) | mix(8) | mix(16));
+            SetPixelV(mem, x, y, mix(0) | mix(8) | mix(16));
         }
     }
+    BitBlt(d.dc, x0, y0, n, n, mem, 0, 0, 0xCC_0020);
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
     if d.state & 0x10 != 0 { DrawFocusRect(d.dc, &RECT { l: r.l + 2, t: r.t + 2, r: r.r - 2, b: r.b - 2 }); }
 }
 /// Điểm (x, y), tính từ tâm, có thuộc hình không.

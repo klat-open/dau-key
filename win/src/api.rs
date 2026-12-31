@@ -124,6 +124,12 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn DrawFocusRect(d: H, r: *const RECT) -> i32;
     pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
     pub fn GetFocus() -> H;
+    pub fn GetDCEx(h: H, clip: H, f: u32) -> H;
+    pub fn GetWindowDC(h: H) -> H;
+    pub fn IsIconic(h: H) -> i32;
+    pub fn SystemParametersInfoW(a: u32, n: u32, p: *mut i32, f: u32) -> i32;
+    pub fn UpdateWindow(h: H) -> i32;
+    pub fn SetLayeredWindowAttributes(h: H, key: u32, alpha: u8, f: u32) -> i32;
     pub fn GetParent(h: H) -> H;
     pub fn RedrawWindow(h: H, r: *const RECT, g: H, f: u32) -> i32;
     pub fn GetDlgCtrlID(h: H) -> i32;
@@ -167,6 +173,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn GlobalAlloc(f: u32, n: usize) -> H;
     pub fn GlobalSize(h: H) -> usize;
     pub fn GetCurrentProcessId() -> u32;
+    pub fn GetTickCount() -> u32;
     pub fn GlobalLock(h: H) -> *const u16;
     pub fn GlobalUnlock(h: H) -> i32;
 }
@@ -177,6 +184,10 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
 }
 #[link(name = "gdi32")] extern "system" {
     pub fn GetDeviceCaps(d: H, i: i32) -> i32;
+    pub fn CreateCompatibleDC(d: H) -> H;
+    pub fn CreateCompatibleBitmap(d: H, w: i32, h: i32) -> H;
+    pub fn DeleteDC(d: H) -> i32;
+    pub fn BitBlt(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, op: u32) -> i32;
     pub fn SetPixelV(d: H, x: i32, y: i32, c: u32) -> i32;
     pub fn CreateSolidBrush(c: u32) -> H;
     pub fn CreatePen(s: i32, n: i32, c: u32) -> H;

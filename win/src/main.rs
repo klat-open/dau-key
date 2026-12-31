@@ -499,6 +499,7 @@ fn run() {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        panel::flush();
         app(|a| { a.tray(2); for h in a.hooks { UnhookWindowsHookEx(h); } });
     }
 }

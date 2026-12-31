@@ -4,10 +4,10 @@ use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTa
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
 
-struct Ui { hwnd: H, font: H, page: usize, items: Vec<(usize, H)>, loading: bool, dark: bool }
+struct Ui { hwnd: H, font: H, tip: H, page: usize, items: Vec<(usize, H)>, loading: bool, unsaved: bool }
 struct Cell(RefCell<Ui>);
 unsafe impl Sync for Cell {} // chỉ luồng chính dùng
-static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, font: 0, page: 0, items: Vec::new(), loading: false, dark: false }));
+static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, font: 0, tip: 0, page: 0, items: Vec::new(), loading: false, unsaved: false }));
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R { f(&mut UI.0.borrow_mut()) }
 pub fn hwnd() -> H { ui(|u| u.hwnd) }
 
@@ -63,8 +63,9 @@ const THEME: i32 = 100;
 const PART: i32 = 90;
 const CLOSE: i32 = 2;
 const QUIT: i32 = 80;
+const SAVE_TIMER: usize = 78;
 const WM_REFRESH: u32 = 0x8010;
-/// Dựng lại cửa sổ bằng ngôn ngữ khác.
+/// Cập nhật chữ và nền sau khi nhập cấu hình.
 const WM_REBUILD: u32 = 0x8011;
 
 fn t<'a>(vi: &'a str, en: &'a str) -> &'a str { if app(|a| a.cfg.on(F::English)) == Some(true) { en } else { vi } }
@@ -122,28 +123,46 @@ fn build() {
         let (x, y) = ((GetSystemMetrics(0) - ww) / 2, (GetSystemMetrics(1) - hh).max(0) / 2);
         let d = CreateWindowExW(0x10000, class.as_ptr(), core::ptr::null(), STYLE, x, y, ww, hh, 0, 0, inst, 0);
         ui(|u| u.hwnd = d);
-        fill_window(d, dpi);
+        theme::set_dark(theme::is_dark(app(|a| a.cfg.theme).unwrap_or(0)));
+        theme::title(d, theme::dark());
+        fill_window(d, false);
+        for h in skinned() { theme::skin(h); }
     }
 }
+/// Các ô có thanh cuộn, và cửa sổ chú thích.
+fn skinned() -> Vec<H> {
+    let mut v: Vec<H> = [KEEP, FULL, LIST, TRY, RULES, SRC, DST].into_iter().map(item).collect();
+    v.push(ui(|u| u.tip));
+    v
+}
 
-/// Tạo mọi ô trong cửa sổ theo ngôn ngữ và nền đang chọn.
-fn fill_window(d: H, dpi: i32) {
+/// Tạo mọi ô trong cửa sổ. `reuse`: các ô đã có, chỉ đổi chữ theo ngôn ngữ.
+fn fill_window(d: H, reuse: bool) {
     unsafe {
         let inst = GetModuleHandleW(core::ptr::null());
+        let dc = GetDC(0);
+        let dpi = GetDeviceCaps(dc, 88);
+        ReleaseDC(0, dc);
         let px = move |v: i32| v * dpi / 96;
-        let dark = theme::is_dark(app(|a| a.cfg.theme).unwrap_or(0));
-        let (font, was) = ui(|u| { u.items.clear(); (u.font, core::mem::replace(&mut u.dark, dark)) });
+        let (font, items) = ui(|u| (u.font, if reuse { u.items.clone() } else { u.items.clear(); Vec::new() }));
+        let nth = core::cell::Cell::new(0);
         SetWindowTextW(d, w(t("Dấu Key - Bảng điều khiển", "Dấu Key - Control panel")).as_ptr());
-        if dark != was || dark { theme::title(d, dark); }
 
         let make = |p: usize, class: &str, label: &str, style: u32, ex: u32, id: i32, r: [i32; 4]| {
+            // Thứ tự tạo cố định nên ô thứ n khi đổi ngôn ngữ chính là ô thứ n lúc tạo.
+            if reuse {
+                let c = items[nth.replace(nth.get() + 1)].1;
+                if class == "COMBOBOX" && id != APPS { SendMessageW(c, 0x14B, 0, 0); }
+                if !label.is_empty() { SetWindowTextW(c, w(label).as_ptr()); }
+                return;
+            }
             // Trang 99: luôn hiện (thanh thẻ và nút dưới cùng).
             let vis = if p == 99 { 0x1000_0000 } else { 0 };
-            // Nền tối: viền mảnh thay viền chìm.
-            let (ex, style) = if dark && ex == 0x200 { (0, style | 0x80_0000) } else { (ex, style) };
+            // Viền mảnh tự vẽ thay viền chìm.
+            let (ex, style) = if ex == 0x200 { (0, style | 0x80_0000) } else { (ex, style) };
             let c = CreateWindowExW(ex, w(class).as_ptr(), w(label).as_ptr(), 0x4000_0000 | vis | style, px(r[0]), px(r[1]), px(r[2]), px(r[3]), d, id as H, inst, 0);
             SendMessageW(c, 0x30, font as usize, 1);
-            if dark { theme::control(c, class); }
+            theme::control(c, class);
             ui(|u| u.items.push((p, c)));
         };
         let label = |p, s: &str, r| make(p, "STATIC", s, 0, 0, 0, r);
@@ -161,7 +180,7 @@ fn fill_window(d: H, dpi: i32) {
         for (i, p) in PAGES.iter().enumerate() {
             let s = w(t(p.0, p.1));
             let it = TCITEM { mask: 1, state: 0, smask: 0, text: s.as_ptr(), max: 0, image: 0, l: 0 };
-            SendMessageW(GetDlgItem(d, TAB), 0x133E, i, &it as *const _ as isize);
+            SendMessageW(GetDlgItem(d, TAB), if reuse { 0x133D } else { 0x133E }, i, &it as *const _ as isize);
         }
 
         // Gõ chữ
@@ -273,11 +292,11 @@ fn fill_window(d: H, dpi: i32) {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.2  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.3  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
-        for (i, p) in PARTS.iter().enumerate() { check(8, t(p.0, p.1), PART + i as i32, [20, 78 + 26 * i as i32, 600, 20]); SendMessageW(GetDlgItem(d, PART + i as i32), 0xF1, 1, 0); }
+        for (i, p) in PARTS.iter().enumerate() { check(8, t(p.0, p.1), PART + i as i32, [20, 78 + 26 * i as i32, 600, 20]); if !reuse { SendMessageW(GetDlgItem(d, PART + i as i32), 0xF1, 1, 0); } }
         button(8, t("Xuất ra tệp...", "Export to file..."), SAVE_ALL, [20, 246, 190, 32]);
         button(8, t("Nhập từ tệp...", "Import from file..."), LOAD_ALL, [220, 246, 190, 32]);
         check(8, t("Khi nhập, xóa hết mục gõ tắt đang có (không chọn thì gộp thêm vào)", "When importing, remove existing macros first (otherwise they are merged)"), CLEAR, [20, 292, 600, 20]);
@@ -289,13 +308,15 @@ fn fill_window(d: H, dpi: i32) {
         button(99, t("English", "Tiếng Việt"), LANGUAGE, [150, 442, 110, 28]);
         for (i, x) in THEMES.iter().enumerate() { make(99, "BUTTON", t(x.1, x.2), 0x1_000B, 0, THEME + i as i32, [274 + 32 * i as i32, 442, 28, 28]); }
         // Chú thích khi rê chuột. Nút biểu tượng cũng mang chữ này để trình đọc màn hình đọc được.
-        let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
-        if dark { SetWindowTheme(tip, w("DarkMode_Explorer").as_ptr(), core::ptr::null()); }
-        ui(|u| u.items.push((99, tip)));
+        if !reuse {
+            let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
+            ui(|u| u.tip = tip);
+        }
+        let tip = ui(|u| u.tip);
         let hint = |id: i32, s: &str| {
             let s = w(s);
             let i = TOOLINFO { size: core::mem::size_of::<TOOLINFO>() as u32, flags: 0x11, hwnd: d, id: GetDlgItem(d, id) as usize, rc: RECT::default(), inst: 0, text: s.as_ptr(), l: 0 };
-            SendMessageW(tip, 0x432, 0, &i as *const _ as isize);
+            SendMessageW(tip, if reuse { 0x439 } else { 0x432 }, 0, &i as *const _ as isize);
         };
         for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
         hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese"));
@@ -397,9 +418,20 @@ fn pick(save: bool, name: &str) -> Option<String> {
 }
 /// Đổi giao diện giữa tiếng Việt và tiếng Anh; bảng đang mở được dựng lại.
 pub fn switch_language() {
-    change(|c| c.set(F::English, !c.on(F::English)));
+    app(|a| { let on = a.cfg.on(F::English); a.cfg.set(F::English, !on); });
     let h = hwnd();
-    if h != 0 { unsafe { PostMessageW(h, WM_REBUILD, 0, 0); } }
+    if h != 0 { unsafe { restyle(h, true); } }
+    save_later();
+}
+/// Ghi tệp và đổi biểu tượng khay sau khi hiệu ứng đã xong, để không làm khựng.
+fn save_later() {
+    ui(|u| u.unsaved = true);
+    let h = hwnd();
+    if h != 0 { unsafe { SetTimer(h, SAVE_TIMER, 400, 0); } } else { flush(); }
+}
+/// Ghi ngay phần đang chờ. Gọi khi đóng bảng và khi thoát.
+pub fn flush() {
+    if ui(|u| core::mem::take(&mut u.unsaved)) { app(|a| { a.cfg.save(); a.tray(1); }); }
 }
 fn saved(path: &str, s: &str) {
     if rt::write(path, s.as_bytes()) { note(&format!("{}\n{path}", t("Đã xuất ra tệp:", "Exported to:"))); }
@@ -555,9 +587,10 @@ fn command(id: i32, code: usize) {
         (THEME..=102, 0) => {
             let i = (id - THEME) as usize;
             if app(|a| a.cfg.theme) == Some(i) { return; }
-            change(|c| c.theme = i);
+            app(|a| a.cfg.theme = i);
             theme::menus(i);
-            unsafe { PostMessageW(hwnd(), WM_REBUILD, 0, 0); }
+            unsafe { restyle(hwnd(), false); }
+            save_later();
         }
         (LANGUAGE, 0) => switch_language(),
         (SAVE_ALL, 0) => export_all(),
@@ -595,69 +628,60 @@ fn close() {
     // Ô đang nhập dở được lưu khi mất con trỏ.
     unsafe { SetFocus(hwnd()); }
     app(|a| a.capture = None);
+    flush();
+    unsafe { theme::fade_end(hwnd()); }
     let h = ui(|u| core::mem::take(&mut u.hwnd));
     unsafe { DestroyWindow(h); }
 }
 
-/// Đổi ngôn ngữ hoặc nền ngay trong cửa sổ đang mở: thay các ô bên trong, giữ thẻ, tiêu điểm và nội dung đang nhập dở.
-unsafe fn remake(h: H) {
-    // Các ô không gắn với cấu hình nên phải tự nhớ. Ô có cấu hình đã lưu khi mất tiêu điểm.
-    const TEXTS: [i32; 6] = [SHORT, FULL, SRC, DST, TRY, APPS];
-    let mut at = GetFocus();
-    if at != 0 && GetParent(at) != h { at = GetParent(at); } // ô nhập nằm trong ô chọn
-    let focus = GetDlgCtrlID(at);
-    let mut range = (0u32, 0u32);
-    if TEXTS.contains(&focus) { msg(focus, 0xB0, &mut range.0 as *mut _ as usize, &mut range.1 as *mut _ as isize); }
-    SetFocus(h);
-    let texts = TEXTS.map(text);
-    let checks: Parts = parts();
-    let clear = msg(CLEAR, 0xF0, 0, 0);
-    let rules: [usize; N_COL] = core::array::from_fn(|c| msg(RULE + c as i32, 0x147, 0, 0).max(0) as usize);
-    let lists = [LIST, RULES].map(|l| (l, msg(l, 0x188, 0, 0), msg(l, 0x18E, 0, 0)));
-    let (page, old) = ui(|u| { u.loading = true; (u.page, core::mem::take(&mut u.items)) });
-
-    // Ngừng vẽ cho tới khi mọi ô đã xong, để không thấy nháy.
-    SendMessageW(h, 0xB, 0, 0);
-    for (_, c) in old { DestroyWindow(c); }
-    let dc = GetDC(0);
-    let dpi = GetDeviceCaps(dc, 88);
-    ReleaseDC(0, dc);
-    fill_window(h, dpi);
-    show(page);
-    refresh();
-    ui(|u| u.loading = true);
-    for (id, s) in TEXTS.iter().zip(&texts) { put(*id, s); }
-    for (i, on) in checks.iter().enumerate() { msg(PART + i as i32, 0xF1, *on as usize, 0); }
-    msg(CLEAR, 0xF1, clear as usize, 0);
-    for (c, i) in rules.iter().enumerate() { msg(RULE + c as i32, 0x14E, *i, 0); }
-    for (l, i, top) in lists { msg(l, 0x186, i as usize, 0); msg(l, 0x197, top as usize, 0); }
-    if focus > 0 {
-        SetFocus(item(focus));
-        if TEXTS.contains(&focus) { msg(focus, 0xB1, range.0 as usize, range.1 as isize); }
+/// Đổi nền, và cả chữ nếu `words`, ngay trên các ô đang có. Không ô nào bị tạo lại nên nội dung nhập dở còn nguyên.
+unsafe fn restyle(h: H, words: bool) {
+    theme::fade_begin(h);
+    let dark = theme::is_dark(app(|a| a.cfg.theme).unwrap_or(0));
+    if dark != theme::dark() {
+        theme::set_dark(dark);
+        theme::title(h, dark);
+        for c in skinned() { theme::skin(c); }
     }
-    ui(|u| u.loading = false);
-    SendMessageW(h, 0xB, 1, 0);
-    RedrawWindow(h, core::ptr::null(), 0, 0x585); // xóa nền, vẽ khung và mọi ô ngay lập tức
+    if words {
+        // Ô có gắn cấu hình được lưu khi mất tiêu điểm.
+        let focus = GetFocus();
+        SetFocus(h);
+        let rules: [usize; N_COL] = core::array::from_fn(|c| msg(RULE + c as i32, 0x147, 0, 0).max(0) as usize);
+        SendMessageW(h, 0xB, 0, 0); // ngừng vẽ tới khi đổi xong mọi chữ
+        ui(|u| u.loading = true);
+        fill_window(h, true);
+        for (c, i) in rules.iter().enumerate() { msg(RULE + c as i32, 0x14E, *i, 0); }
+        refresh();
+        if focus != 0 { SetFocus(focus); }
+        SendMessageW(h, 0xB, 1, 0);
+    }
+    RedrawWindow(h, core::ptr::null(), 0, 0x585); // nền, viền và mọi ô, vẽ xong mới trở về
+    theme::fade_go(h);
 }
 
 unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
-    if ui(|u| u.dark) { if let Some(r) = theme::answer(h, m, wp, lp) { return r; } }
+    if theme::dark() { if let Some(r) = theme::answer(h, m, wp, lp) { return r; } }
     match m {
         0x2B => {
             let i = &*(lp as *const DRAWITEM);
             let kind = (i.id as i32 - THEME) as usize;
-            theme::icon(i, kind, app(|a| a.cfg.theme) == Some(kind), ui(|u| u.dark));
+            theme::icon(i, kind, app(|a| a.cfg.theme) == Some(kind), theme::dark());
             return 1;
         }
         // Người dùng đổi nền của Windows.
-        0x1A if app(|a| theme::is_dark(a.cfg.theme)).is_some_and(|d| d != ui(|u| u.dark)) => { PostMessageW(h, WM_REBUILD, 0, 0); }
+        0x1A if app(|a| theme::is_dark(a.cfg.theme)).is_some_and(|d| d != theme::dark()) => restyle(h, false),
+        0x113 if wp == theme::FADE_TIMER => theme::fade_step(h),
+        0x113 if wp == SAVE_TIMER => { KillTimer(h, SAVE_TIMER); flush(); }
+        // Cửa sổ di chuyển hay thu nhỏ thì bỏ hiệu ứng.
+        3 | 5 => { theme::fade_end(h); return DefWindowProcW(h, m, wp, lp); }
         0x111 => command((wp & 0xFFFF) as i32, wp >> 16),
         0x4E if lp != 0 && (*(lp as *const NMHDR)).code == -551 => { let p = msg(TAB, 0x130B, 0, 0); show(p.max(0) as usize); }
         0x10 => close(),
         // Đổi sang cửa sổ khác thì thôi chờ phím tắt mới.
         6 if wp & 0xFFFF == 0 => { if app(|a| a.capture.take().is_some()) == Some(true) { changed(); } return DefWindowProcW(h, m, wp, lp); }
         WM_REFRESH => refresh(),
-        WM_REBUILD => remake(h),
+        WM_REBUILD => restyle(h, true),
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     0
