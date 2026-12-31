@@ -1,4 +1,4 @@
-# Đẩy thẻ v1.2.3 hoặc v1.2.3-beta.4 thì dựng, thử và đăng bản phát hành.
+# Có thẻ v1.2.3 hoặc v1.2.3-beta.4 (đẩy bằng git, hoặc tạo ở trang Releases) thì dựng, thử và đăng bản phát hành.
 # Bản nào cũng đăng dạng beta (pre-release). Muốn thành bản chính thức: sửa bản đó
 # trên GitHub và bỏ chọn "Set as a pre-release".
 name: Phát hành
@@ -41,5 +41,8 @@ jobs:
           installer/ghi-chu.sh > /tmp/ghi-chu.md
           cd dist
           sha256sum DauKey-*.exe DauKey-*.zip > SHA256SUMS.txt
-          gh release create "$TAG" DauKey-*.exe DauKey-*.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "Dấu Key ${TAG#v}" --notes-file /tmp/ghi-chu.md
+          # Thẻ có thể được tạo từ trang "Draft a new release", khi đó bản phát hành đã có sẵn và chưa có tệp.
+          note=(--repo "$GITHUB_REPOSITORY" --prerelease --title "Dấu Key ${TAG#v}" --notes-file /tmp/ghi-chu.md)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then gh release edit "$TAG" "${note[@]}"
+          else gh release create "$TAG" --verify-tag "${note[@]}"; fi
+          gh release upload "$TAG" DauKey-*.exe DauKey-*.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber

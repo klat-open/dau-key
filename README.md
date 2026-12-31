@@ -38,7 +38,7 @@ Cần Rust, mingw-w64 và NSIS:
 Phát hành:
 
 1. Thêm mục mới vào đầu hai tệp CHANGELOG, đổi phiên bản trong `win/Cargo.toml`, `win/daukey.rc`, `README.md` và `installer/HUONG-DAN.txt`, rồi commit và đẩy `main`.
-2. Đẩy thẻ `v1.2.3`, hoặc `v1.2.3-beta.4`. GitHub Actions ([phat-hanh.yml](.github/workflows/phat-hanh.yml)) tự thử lõi, dựng và đăng **dạng beta**.
+2. Tạo thẻ `v1.2.3`, hoặc `v1.2.3-beta.4`: đẩy bằng git, hoặc tạo bản phát hành ở trang Releases mà không cần kèm tệp. GitHub Actions ([phat-hanh.yml](.github/workflows/phat-hanh.yml)) tự thử lõi, dựng và đăng **dạng beta**.
 3. Khi đã thử trên máy thật, sửa bản đó trên GitHub và bỏ chọn "Set as a pre-release" để thành bản chính thức. Chỉ làm vậy với thẻ dạng `v1.2.3`.
 
 ## Giấy phép
