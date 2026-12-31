@@ -1,0 +1,16 @@
+[package]
+name = "bogo-win"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+bogo-core = { path = "../core" }
+
+[[bin]]
+name = "bogo"
+path = "src/main.rs"
+
+[[bin]]
+name = "bogo-test"
+path = "src/bin/test.rs"

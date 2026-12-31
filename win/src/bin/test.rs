@@ -1,0 +1,177 @@
+//! Công cụ gõ thử: gõ văn bản mẫu như bàn phím thật rồi đếm ký tự sai.
+//!   bogo-test tu-kiem [ms]    gõ vào ô chữ của chính công cụ
+//!   bogo-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
+//!   bogo-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
+//!   bogo-test excel [ms]      gõ từng ô Excel, bắt đầu từ một cột trống
+#[path = "../api.rs"] mod api;
+use api::*;
+use std::{thread::sleep, time::{Duration, Instant}};
+
+const LINES: &[(&str, &str)] = &[
+    ("Coongj hoaf xax hooij chur nghiax Vieetj Nam", "Cộng hòa xã hội chủ nghĩa Việt Nam"),
+    ("DDuwowngf ddi khos khawn vif ngawn soong cachs nuis", "Đường đi khó khăn vì ngăn sông cách núi"),
+    ("DDuwowngf ddeens truwowngf", "Đường đến trường"),
+    ("nguwowif nguwowif ddeeuf quyeets taam chieens thawngs", "người người đều quyết tâm chiến thắng"),
+    ("nguwowif ta khuyeen nhuwngx ddieeuf huwux ichs", "người ta khuyên những điều hữu ích"),
+    ("aasm aapj uowcs muwown thuowr", "ấm ập ước mươn thuở"),
+    ("vn vn ko dc ko dc vn", "Việt Nam Việt Nam không được không được Việt Nam"),
+    ("window text google 2026 ok", "window text google 2026 ok"),
+];
+
+fn pump(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    loop {
+        unsafe {
+            let mut m: MSG = core::mem::zeroed();
+            while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 { TranslateMessage(&m); DispatchMessageW(&m); }
+        }
+        if Instant::now() >= end { return; }
+        sleep(Duration::from_millis(1));
+    }
+}
+fn stroke(vk: u16, with: Option<u16>, ms: u64) {
+    let mut v = vec![];
+    if let Some(m) = with { v.push(key_input(m, 0, 0, 0)); }
+    tap(&mut v, vk, 0);
+    if let Some(m) = with { v.push(key_input(m, 0, 2, 0)); }
+    if ms == 0 && with.is_none() { send(&v); } else { for i in v { send(&[i]); } }
+    pump(ms);
+}
+fn typed(text: &str, ms: u64) {
+    for c in text.chars() {
+        let vk = if c == ' ' { 0x20 } else { c.to_ascii_uppercase() as u16 };
+        stroke(vk, c.is_ascii_uppercase().then_some(0x10), ms);
+    }
+}
+
+static mut EDIT: H = 0;
+static mut BUSY: bool = false;
+static mut LAST: i32 = 0;
+/// Ô chữ giả lập tự điền: khi chữ dài ra, chèn phần gợi ý và bôi đen nó.
+unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
+    if m == 0x111 && (wp >> 16) == 0x300 && !BUSY {
+        let n = GetWindowTextLengthW(lp);
+        let mut b = vec![0u16; n as usize + 1];
+        GetWindowTextW(lp, b.as_mut_ptr(), n + 1);
+        let letter = n > 0 && char::from_u32(b[n as usize - 1] as u32).is_some_and(|c| c.is_alphabetic());
+        if n > LAST && letter {
+            BUSY = true;
+            SendMessageW(lp, 0xC2, 0, w("~goi y").as_ptr() as isize);
+            SendMessageW(lp, 0xB1, (n + 6) as usize, n as isize);
+            BUSY = false;
+        }
+        LAST = n;
+        return 0;
+    }
+    DefWindowProcW(h, m, wp, lp)
+}
+fn own_window(suggest: bool) {
+    unsafe {
+        let c = w("BoGoTest");
+        let p = if suggest { proc_ } else { DefWindowProcW };
+        RegisterClassW(&WNDCLASS { style: 0, proc_: p, ce: 0, we: 0, inst: 0, icon: 0, cursor: 0, bg: 6, menu: core::ptr::null(), name: c.as_ptr() });
+        let top = CreateWindowExW(0, c.as_ptr(), w("Thử bộ gõ").as_ptr(), 0x10CF_0000, 50, 50, 800, 200, 0, 0, 0, 0);
+        EDIT = CreateWindowExW(0, w("EDIT").as_ptr(), w("").as_ptr(), 0x5080_0080, 5, 5, 770, 30, top, 0, 0, 0);
+        SetForegroundWindow(top);
+        SetFocus(EDIT);
+    }
+    pump(500);
+}
+fn read_edit() -> String {
+    unsafe {
+        let n = GetWindowTextLengthW(EDIT);
+        let mut b = vec![0u16; n as usize + 1];
+        GetWindowTextW(EDIT, b.as_mut_ptr(), n + 1);
+        from_w(&b).replace("~goi y", "")
+    }
+}
+fn clipboard() -> String {
+    unsafe {
+        for _ in 0..20 {
+            if OpenClipboard(0) != 0 {
+                let h = GetClipboardData(13);
+                let mut s = String::new();
+                if h != 0 {
+                    let p = GlobalLock(h);
+                    let mut n = 0;
+                    while *p.add(n) != 0 { n += 1; }
+                    s = String::from_utf16_lossy(core::slice::from_raw_parts(p, n));
+                    GlobalUnlock(h);
+                }
+                CloseClipboard();
+                return s;
+            }
+            sleep(Duration::from_millis(50));
+        }
+    }
+    String::new()
+}
+/// Khoảng cách Levenshtein: số ký tự sai.
+fn wrong(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for j in 0..b.len() {
+            let v = (diag + (x != b[j]) as usize).min(row[j] + 1).min(row[j + 1] + 1);
+            diag = row[j + 1];
+            row[j + 1] = v;
+        }
+    }
+    row[b.len()]
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let mode = a.get(1).map(String::as_str).unwrap_or("tu-kiem");
+    let ms: u64 = a.get(2).and_then(|x| x.parse().ok()).unwrap_or(20);
+    let (mut bad, mut total) = (0, 0);
+    let mut check = |got: &str, want: &str| {
+        let n = wrong(got, want);
+        bad += n;
+        total += want.chars().count();
+        if n > 0 { println!("SAI {n}: cần \"{want}\"\n        được \"{got}\""); }
+    };
+    match mode {
+        "tu-kiem" | "goi-y" => {
+            own_window(mode == "goi-y");
+            for (k, want) in LINES {
+                unsafe { BUSY = true; SetWindowTextW(EDIT, w("").as_ptr()); LAST = 0; BUSY = false; }
+                stroke(0x23, None, 50); // End: báo bộ gõ quên từ cũ
+                typed(k, ms);
+                stroke(0x20, None, 300);
+                check(read_edit().trim_end(), want);
+            }
+        }
+        // Đổi Anh/Việt bằng Ctrl+Shift, và Ctrl+Shift+phím khác không được đổi.
+        "phim-tat" => {
+            own_window(false);
+            for (extra, want) in [(false, "vieetj"), (false, "việt"), (true, "việt")] {
+                unsafe { SetWindowTextW(EDIT, w("").as_ptr()); }
+                let mut v = vec![key_input(0x11, 0, 0, 0), key_input(0x10, 0, 0, 0)];
+                if extra { tap(&mut v, 0x7B, 0); }
+                v.extend([key_input(0x10, 0, 2, 0), key_input(0x11, 0, 2, 0)]);
+                for i in v { send(&[i]); }
+                pump(300);
+                typed("vieetj ", ms);
+                pump(300);
+                check(read_edit().trim_end(), want);
+            }
+        }
+        _ => {
+            println!("Bấm vào ứng dụng cần thử trong 5 giây. Dùng tài liệu trống.");
+            sleep(Duration::from_secs(5));
+            let excel = mode == "excel";
+            for (k, _) in LINES { typed(k, ms); stroke(0x0D, None, ms.max(20)); }
+            sleep(Duration::from_millis(500));
+            stroke(if excel { 0x20 } else { 0x41 }, Some(0x11), 200);
+            stroke(0x43, Some(0x11), 500);
+            let got = clipboard();
+            let mut g = got.lines();
+            for (_, want) in LINES { check(g.next().unwrap_or("").trim_end(), want); }
+        }
+    }
+    println!("{mode}, {ms} ms/phím: sai {bad} trên {total} ký tự");
+    std::process::exit((bad > 0) as i32);
+}

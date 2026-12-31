@@ -1,0 +1,127 @@
+//! Khai báo Win32 tối thiểu, viết tay để không kéo thêm thư viện.
+#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::upper_case_acronyms)]
+pub type H = isize;
+pub type W = *const u16;
+
+#[repr(C)] #[derive(Clone, Copy)] pub struct KBDLL { pub vk: u32, pub scan: u32, pub flags: u32, pub time: u32, pub extra: usize }
+#[repr(C)] #[derive(Clone, Copy)] pub struct KEYBDINPUT { pub vk: u16, pub scan: u16, pub flags: u32, pub time: u32, pub extra: usize }
+/// INPUT có phần union lớn bằng MOUSEINPUT.
+#[cfg(target_pointer_width = "64")]
+#[repr(C)] #[derive(Clone, Copy)] pub struct INPUT { pub kind: u32, pub ki: KEYBDINPUT, pub pad: [u32; 2] }
+#[cfg(target_pointer_width = "32")]
+#[repr(C)] #[derive(Clone, Copy)] pub struct INPUT { pub kind: u32, pub ki: KEYBDINPUT, pub pad: [u32; 2] }
+#[repr(C)] #[derive(Clone, Copy, Default)] pub struct POINT { pub x: i32, pub y: i32 }
+#[repr(C)] pub struct MSG { pub hwnd: H, pub msg: u32, pub w: usize, pub l: isize, pub time: u32, pub pt: POINT }
+#[repr(C)] pub struct WNDCLASS { pub style: u32, pub proc_: unsafe extern "system" fn(H, u32, usize, isize) -> isize,
+    pub ce: i32, pub we: i32, pub inst: H, pub icon: H, pub cursor: H, pub bg: H, pub menu: W, pub name: W }
+#[repr(C)] pub struct NOTIFYICONDATA { pub size: u32, pub hwnd: H, pub id: u32, pub flags: u32, pub msg: u32, pub icon: H,
+    pub tip: [u16; 128], pub state: u32, pub mask: u32, pub info: [u16; 256], pub ver: u32, pub title: [u16; 64],
+    pub iflags: u32, pub guid: [u8; 16], pub balloon: H }
+#[repr(C)] pub struct PROCESSENTRY32W { pub size: u32, pub usage: u32, pub pid: u32, pub heap: usize, pub module: u32,
+    pub threads: u32, pub parent: u32, pub pri: i32, pub flags: u32, pub exe: [u16; 260] }
+#[repr(C)] pub struct ICONINFO { pub icon: i32, pub x: u32, pub y: u32, pub mask: H, pub color: H }
+#[repr(C)] pub struct RECT { pub l: i32, pub t: i32, pub r: i32, pub b: i32 }
+
+pub type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
+pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
+
+#[link(name = "user32")] extern "system" {
+    pub fn SetWindowsHookExW(id: i32, f: HookProc, m: H, t: u32) -> H;
+    pub fn UnhookWindowsHookEx(h: H) -> i32;
+    pub fn CallNextHookEx(h: H, c: i32, w: usize, l: isize) -> isize;
+    pub fn SendInput(n: u32, p: *const INPUT, size: i32) -> u32;
+    pub fn GetKeyState(vk: i32) -> i16;
+    pub fn GetAsyncKeyState(vk: i32) -> i16;
+    pub fn FindWindowW(c: W, n: W) -> H;
+    pub fn GetForegroundWindow() -> H;
+    pub fn SetForegroundWindow(h: H) -> i32;
+    pub fn GetWindowThreadProcessId(h: H, pid: *mut u32) -> u32;
+    pub fn GetMessageW(m: *mut MSG, h: H, a: u32, b: u32) -> i32;
+    pub fn PeekMessageW(m: *mut MSG, h: H, a: u32, b: u32, r: u32) -> i32;
+    pub fn TranslateMessage(m: *const MSG) -> i32;
+    pub fn DispatchMessageW(m: *const MSG) -> isize;
+    pub fn PostQuitMessage(c: i32);
+    pub fn PostMessageW(h: H, m: u32, w: usize, l: isize) -> i32;
+    pub fn PostThreadMessageW(t: u32, m: u32, w: usize, l: isize) -> i32;
+    pub fn SendMessageW(h: H, m: u32, w: usize, l: isize) -> isize;
+    pub fn RegisterClassW(c: *const WNDCLASS) -> u16;
+    pub fn RegisterWindowMessageW(n: W) -> u32;
+    pub fn CreateWindowExW(ex: u32, c: W, n: W, s: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, d: isize) -> H;
+    pub fn DefWindowProcW(h: H, m: u32, w: usize, l: isize) -> isize;
+    pub fn DestroyWindow(h: H) -> i32;
+    pub fn LoadCursorW(i: H, n: usize) -> H;
+    pub fn SetFocus(h: H) -> H;
+    pub fn GetWindowTextLengthW(h: H) -> i32;
+    pub fn GetWindowTextW(h: H, p: *mut u16, n: i32) -> i32;
+    pub fn SetWindowTextW(h: H, p: W) -> i32;
+    pub fn EnumWindows(f: EnumProc, l: isize) -> i32;
+    pub fn MessageBoxW(h: H, t: W, c: W, f: u32) -> i32;
+    pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize;
+    pub fn CreatePopupMenu() -> H;
+    pub fn AppendMenuW(m: H, f: u32, id: usize, t: W) -> i32;
+    pub fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, r: i32, h: H, rc: *const RECT) -> i32;
+    pub fn DestroyMenu(m: H) -> i32;
+    pub fn GetCursorPos(p: *mut POINT) -> i32;
+    pub fn GetDC(h: H) -> H;
+    pub fn ReleaseDC(h: H, d: H) -> i32;
+    pub fn FillRect(d: H, r: *const RECT, b: H) -> i32;
+    pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
+    pub fn CreateIconIndirect(i: *const ICONINFO) -> H;
+    pub fn OpenClipboard(h: H) -> i32;
+    pub fn CloseClipboard() -> i32;
+    pub fn GetClipboardData(f: u32) -> H;
+}
+#[link(name = "kernel32")] extern "system" {
+    pub fn GetModuleHandleW(n: W) -> H;
+    pub fn OpenProcess(a: u32, i: i32, pid: u32) -> H;
+    pub fn CloseHandle(h: H) -> i32;
+    pub fn TerminateProcess(h: H, c: u32) -> i32;
+    pub fn WaitForSingleObject(h: H, ms: u32) -> u32;
+    pub fn QueryFullProcessImageNameW(h: H, f: u32, p: *mut u16, n: *mut u32) -> i32;
+    pub fn CreateToolhelp32Snapshot(f: u32, pid: u32) -> H;
+    pub fn Process32FirstW(s: H, e: *mut PROCESSENTRY32W) -> i32;
+    pub fn Process32NextW(s: H, e: *mut PROCESSENTRY32W) -> i32;
+    pub fn CreateMutexW(a: usize, o: i32, n: W) -> H;
+    pub fn GetLastError() -> u32;
+    pub fn GetCurrentProcessId() -> u32;
+    pub fn GlobalLock(h: H) -> *const u16;
+    pub fn GlobalUnlock(h: H) -> i32;
+}
+#[link(name = "shell32")] extern "system" { pub fn Shell_NotifyIconW(m: u32, d: *mut NOTIFYICONDATA) -> i32; }
+#[link(name = "gdi32")] extern "system" {
+    pub fn CreateCompatibleDC(d: H) -> H;
+    pub fn CreateCompatibleBitmap(d: H, w: i32, h: i32) -> H;
+    pub fn CreateBitmap(w: i32, h: i32, p: u32, b: u32, d: *const u8) -> H;
+    pub fn SelectObject(d: H, o: H) -> H;
+    pub fn DeleteObject(o: H) -> i32;
+    pub fn GetStockObject(i: i32) -> H;
+    pub fn DeleteDC(d: H) -> i32;
+    pub fn CreateSolidBrush(c: u32) -> H;
+    pub fn SetTextColor(d: H, c: u32) -> u32;
+    pub fn SetBkMode(d: H, m: i32) -> i32;
+    pub fn CreateFontW(h: i32, w: i32, e: i32, o: i32, wt: i32, i: u32, u: u32, s: u32, c: u32, op: u32, cp: u32, q: u32, p: u32, n: W) -> H;
+}
+#[link(name = "advapi32")] extern "system" {
+    pub fn RegCreateKeyExW(k: isize, s: W, r: u32, c: W, o: u32, a: u32, sa: usize, out: *mut H, d: *mut u32) -> i32;
+    pub fn RegSetValueExW(k: H, n: W, r: u32, t: u32, d: *const u8, l: u32) -> i32;
+    pub fn RegDeleteValueW(k: H, n: W) -> i32;
+    pub fn RegQueryValueExW(k: H, n: W, r: usize, t: *mut u32, d: *mut u8, l: *mut u32) -> i32;
+    pub fn RegCloseKey(k: H) -> i32;
+}
+
+pub fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+pub fn from_w(p: &[u16]) -> String {
+    String::from_utf16_lossy(&p[..p.iter().position(|&c| c == 0).unwrap_or(p.len())])
+}
+pub fn key_input(vk: u16, scan: u16, flags: u32, extra: usize) -> INPUT {
+    INPUT { kind: 1, ki: KEYBDINPUT { vk, scan, flags, time: 0, extra }, pad: [0; 2] }
+}
+/// Nhấn và nhả một phím ảo.
+pub fn tap(v: &mut Vec<INPUT>, vk: u16, extra: usize) {
+    v.push(key_input(vk, 0, 0, extra));
+    v.push(key_input(vk, 0, 2, extra));
+}
+pub fn send(v: &[INPUT]) -> bool {
+    unsafe { SendInput(v.len() as u32, v.as_ptr(), core::mem::size_of::<INPUT>() as i32) == v.len() as u32 }
+}
+const _: () = assert!(core::mem::size_of::<INPUT>() == if cfg!(target_pointer_width = "64") { 40 } else { 28 });
