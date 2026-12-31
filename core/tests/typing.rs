@@ -1,4 +1,4 @@
-use bogo_core::*;
+use daukey_core::*;
 
 /// Mô phỏng ứng dụng: áp dụng từng Action lên một chuỗi.
 fn feed(e: &mut Engine, out: &mut Vec<char>, keys: &str) {

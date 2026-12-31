@@ -1,5 +1,6 @@
 //! Phát hiện bộ gõ khác đang chạy và đóng chúng khi người dùng đồng ý.
 use crate::api::*;
+use alloc::{format, string::String, vec, vec::Vec};
 
 /// Tên tệp chạy (chữ thường, không có .exe), so khớp phần đầu.
 const KNOWN: &[(&str, &str)] = &[
@@ -74,7 +75,7 @@ fn names(r: &[Rival]) -> String {
     r.iter().map(|r| format!("  •  {} ({})", r.name, r.exe)).collect::<Vec<_>>().join("\n")
 }
 fn ask(text: &str, flags: u32) -> i32 {
-    unsafe { MessageBoxW(0, w(text).as_ptr(), w("Bộ gõ TV").as_ptr(), flags | 0x40000 | 0x10000) }
+    unsafe { MessageBoxW(0, w(text).as_ptr(), w("Dấu Key").as_ptr(), flags | 0x40000 | 0x10000) }
 }
 
 /// Trả về false nếu người dùng chọn không khởi động.
@@ -83,7 +84,7 @@ pub fn resolve() -> bool {
     if found.is_empty() { return true; }
     // Yes / No / Cancel
     match ask(&format!("Đang có bộ gõ khác chạy:\n\n{}\n\nHai bộ gõ chạy cùng lúc sẽ làm chữ bị lặp hoặc mất dấu.\n\n\
-        Yes: đóng các bộ gõ này rồi tiếp tục\nNo: giữ nguyên và vẫn tiếp tục\nCancel: thoát Bộ gõ TV", names(&found)), 0x33) {
+        Yes: đóng các bộ gõ này rồi tiếp tục\nNo: giữ nguyên và vẫn tiếp tục\nCancel: thoát Dấu Key", names(&found)), 0x33) {
         6 => {}
         7 => return true,
         _ => return false,

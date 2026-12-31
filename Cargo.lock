@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
-name = "bogo-core"
+name = "daukey-core"
 version = "0.0.1"
 
 [[package]]
-name = "bogo-win"
+name = "daukey-win"
 version = "0.0.1"
 dependencies = [
- "bogo-core",
+ "daukey-core",
 ]

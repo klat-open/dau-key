@@ -1,8 +1,8 @@
 //! Công cụ gõ thử: gõ văn bản mẫu như bàn phím thật rồi đếm ký tự sai.
-//!   bogo-test tu-kiem [ms]    gõ vào ô chữ của chính công cụ
-//!   bogo-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
-//!   bogo-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
-//!   bogo-test excel [ms]      gõ từng ô Excel, bắt đầu từ một cột trống
+//!   daukey-test tu-kiem [ms]    gõ vào ô chữ của chính công cụ
+//!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
+//!   daukey-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
+//!   daukey-test excel [ms]      gõ từng ô Excel, bắt đầu từ một cột trống
 #[path = "../api.rs"] mod api;
 use api::*;
 use std::{thread::sleep, time::{Duration, Instant}};
@@ -67,7 +67,7 @@ unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
 }
 fn own_window(suggest: bool) {
     unsafe {
-        let c = w("BoGoTest");
+        let c = w("DauKeyTest");
         let p = if suggest { proc_ } else { DefWindowProcW };
         RegisterClassW(&WNDCLASS { style: 0, proc_: p, ce: 0, we: 0, inst: 0, icon: 0, cursor: 0, bg: 6, menu: core::ptr::null(), name: c.as_ptr() });
         let top = CreateWindowExW(0, c.as_ptr(), w("Thử bộ gõ").as_ptr(), 0x10CF_0000, 50, 50, 800, 200, 0, 0, 0, 0);
@@ -166,7 +166,14 @@ fn main() {
             for (k, _) in LINES { typed(k, ms); stroke(0x0D, None, ms.max(20)); }
             sleep(Duration::from_millis(500));
             stroke(if excel { 0x20 } else { 0x41 }, Some(0x11), 200);
-            stroke(0x43, Some(0x11), 500);
+            let seq = unsafe { GetClipboardSequenceNumber() };
+            stroke(0x43, Some(0x11), 300);
+            // Ứng dụng chậm có thể còn đang xử lý các phím đã gõ.
+            for _ in 0..100 {
+                if unsafe { GetClipboardSequenceNumber() } != seq { break; }
+                sleep(Duration::from_millis(100));
+            }
+            sleep(Duration::from_millis(300));
             let got = clipboard();
             let mut g = got.lines();
             for (_, want) in LINES { check(g.next().unwrap_or("").trim_end(), want); }

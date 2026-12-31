@@ -1,6 +1,7 @@
-//! Cấu hình dạng văn bản, nằm cạnh tệp chạy (portable) hoặc trong %APPDATA%\BoGoTV.
-use bogo_core::{hotkeys::{Hotkey, Hotkeys}, Method, Options};
-use std::{fs, path::PathBuf};
+//! Cấu hình dạng văn bản, nằm cạnh tệp chạy (portable) hoặc trong %APPDATA%\DauKey.
+use daukey_core::{hotkeys::{Hotkey, Hotkeys}, Method, Options};
+use crate::rt;
+use alloc::{format, string::{String, ToString}, vec::Vec};
 
 /// Chức năng có phím tắt: (khóa trong tệp cấu hình, nhãn, mặc định).
 pub const ACTIONS: [(&str, &str, &str); 5] = [
@@ -19,17 +20,17 @@ pub struct Config {
     pub suggest: Vec<String>,
     /// Ứng dụng không gõ tiếng Việt.
     pub exclude: Vec<String>,
-    dir: PathBuf,
+    dir: String,
 }
 
 const SUGGEST: &str = "excel.exe chrome.exe msedge.exe brave.exe firefox.exe opera.exe vivaldi.exe coccoc.exe";
 const MACROS: &str = "; Mỗi dòng: viết tắt=nội dung\r\nvn=Việt Nam\r\nko=không\r\ndc=được\r\n";
 
-fn dir() -> PathBuf {
-    let here = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
+fn dir() -> String {
+    let here = rt::exe_dir();
     // Bộ cài đặt tạo tệp "installed" để cấu hình nằm theo từng người dùng.
-    if here.join("installed").exists() {
-        if let Some(a) = std::env::var_os("APPDATA") { return PathBuf::from(a).join("BoGoTV"); }
+    if rt::exists(&format!("{here}\\installed")) {
+        if let Some(a) = rt::env("APPDATA") { return format!("{a}\\DauKey"); }
     }
     here
 }
@@ -37,7 +38,7 @@ fn dir() -> PathBuf {
 impl Config {
     pub fn load() -> Self {
         let dir = dir();
-        let text = fs::read_to_string(dir.join("bogo.ini")).unwrap_or_default();
+        let text = rt::read(&format!("{dir}\\daukey.ini")).unwrap_or_default();
         let get = |k: &str| text.lines().filter_map(|l| l.split_once('='))
             .find(|(a, _)| a.trim() == k).map(|(_, v)| v.trim().to_string());
         let on = |k: &str, d: bool| get(k).map_or(d, |v| v == "1");
@@ -64,7 +65,7 @@ impl Config {
 
     pub fn save(&self, o: &Options) {
         let b = |v: bool| if v { 1 } else { 0 };
-        let _ = fs::create_dir_all(&self.dir);
+        rt::mkdir(&self.dir);
         let mut text = format!(
             "kieu_go={}\r\ntieng_viet={}\r\ndau_kieu_moi={}\r\nkhoi_phuc_tu_sai={}\r\ngo_tat={}\r\ngo_tat_phu_am={}\r\nung_dung_goi_y={}\r\nung_dung_loai_tru={}\r\n",
             if o.method == Method::Vni { "vni" } else { "telex" }, b(o.vietnamese), b(o.modern_tone),
@@ -72,14 +73,14 @@ impl Config {
         for (i, a) in ACTIONS.iter().enumerate() {
             text += &format!("{}={}\r\n", a.0, self.keys.get(i).map(|h| h.to_string()).unwrap_or_default());
         }
-        let _ = fs::write(self.dir.join("bogo.ini"), text);
+        rt::write(&format!("{}\\daukey.ini", self.dir), &text);
     }
 
-    pub fn macro_path(&self) -> PathBuf { self.dir.join("gotat.txt") }
+    pub fn macro_path(&self) -> String { format!("{}\\gotat.txt", self.dir) }
 
     pub fn macros(&self) -> String {
         let p = self.macro_path();
-        if !p.exists() { let _ = fs::create_dir_all(&self.dir); let _ = fs::write(&p, MACROS); }
-        fs::read_to_string(p).unwrap_or_default()
+        if !rt::exists(&p) { rt::mkdir(&self.dir); rt::write(&p, MACROS); }
+        rt::read(&p).unwrap_or_default()
     }
 }

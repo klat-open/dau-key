@@ -1,5 +1,7 @@
 //! Khai báo Win32 tối thiểu, viết tay để không kéo thêm thư viện.
-#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::upper_case_acronyms)]
+#![allow(unused_imports, non_snake_case, non_camel_case_types, dead_code, clippy::upper_case_acronyms)]
+extern crate alloc;
+use alloc::{string::String, vec::Vec};
 pub type H = isize;
 pub type W = *const u16;
 
@@ -69,6 +71,7 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn CreateIconIndirect(i: *const ICONINFO) -> H;
     pub fn OpenClipboard(h: H) -> i32;
     pub fn CloseClipboard() -> i32;
+    pub fn GetClipboardSequenceNumber() -> u32;
     pub fn GetClipboardData(f: u32) -> H;
 }
 #[link(name = "kernel32")] extern "system" {
@@ -82,12 +85,29 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn Process32FirstW(s: H, e: *mut PROCESSENTRY32W) -> i32;
     pub fn Process32NextW(s: H, e: *mut PROCESSENTRY32W) -> i32;
     pub fn CreateMutexW(a: usize, o: i32, n: W) -> H;
+    pub fn ExitProcess(c: u32) -> !;
+    pub fn GetProcessHeap() -> H;
+    pub fn HeapAlloc(h: H, f: u32, n: usize) -> *mut u8;
+    pub fn HeapReAlloc(h: H, f: u32, p: *mut u8, n: usize) -> *mut u8;
+    pub fn HeapFree(h: H, f: u32, p: *mut u8) -> i32;
+    pub fn GetModuleFileNameW(m: H, p: *mut u16, n: u32) -> u32;
+    pub fn GetEnvironmentVariableW(k: W, p: *mut u16, n: u32) -> u32;
+    pub fn GetFileAttributesW(p: W) -> u32;
+    pub fn CreateDirectoryW(p: W, a: usize) -> i32;
+    pub fn CreateFileW(p: W, a: u32, s: u32, sa: usize, d: u32, f: u32, t: H) -> H;
+    pub fn GetFileSize(h: H, hi: *mut u32) -> u32;
+    pub fn ReadFile(h: H, p: *mut u8, n: u32, r: *mut u32, o: usize) -> i32;
+    pub fn WriteFile(h: H, p: *const u8, n: u32, r: *mut u32, o: usize) -> i32;
+    pub fn MoveFileExW(a: W, b: W, f: u32) -> i32;
     pub fn GetLastError() -> u32;
     pub fn GetCurrentProcessId() -> u32;
     pub fn GlobalLock(h: H) -> *const u16;
     pub fn GlobalUnlock(h: H) -> i32;
 }
-#[link(name = "shell32")] extern "system" { pub fn Shell_NotifyIconW(m: u32, d: *mut NOTIFYICONDATA) -> i32; }
+#[link(name = "shell32")] extern "system" {
+    pub fn Shell_NotifyIconW(m: u32, d: *mut NOTIFYICONDATA) -> i32;
+    pub fn ShellExecuteW(h: H, v: W, f: W, a: W, d: W, s: i32) -> H;
+}
 #[link(name = "gdi32")] extern "system" {
     pub fn CreateCompatibleDC(d: H) -> H;
     pub fn CreateCompatibleBitmap(d: H, w: i32, h: i32) -> H;

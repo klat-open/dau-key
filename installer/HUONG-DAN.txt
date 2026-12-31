@@ -1,0 +1,22 @@
+DẤU KEY - BẢN THỬ GIAI ĐOẠN 0
+
+CHẠY
+  Mở daukey.exe. Biểu tượng V (tiếng Việt) hoặc E (tiếng Anh) hiện cạnh đồng hồ.
+  Bấm chuột trái vào biểu tượng, hoặc nhấn Ctrl+Shift, để đổi Anh/Việt.
+  Bấm chuột phải để chọn Telex/VNI, gõ tắt, phím tắt, khởi động cùng Windows, thoát.
+  Mở daukey.exe lần nữa cũng hiện cửa sổ phím tắt.
+
+  Tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
+
+GÕ TẮT
+  Sửa gotat.txt, mỗi dòng "viết tắt=nội dung", rồi chọn "Nạp lại cấu hình".
+
+THỬ TỰ ĐỘNG (cần Windows 10 trở lên)
+  Tải daukey-test.exe, mở Command Prompt trong thư mục chứa nó.
+  Để daukey.exe chạy, bật tiếng Việt và Telex, giữ nguyên gotat.txt ban đầu.
+  daukey-test excel 20     Bấm vào ô A1 của một bảng tính MỚI trong 5 giây.
+  daukey-test van-ban 20   Bấm vào một tài liệu MỚI, trống: Notepad, Word, VS Code,
+                           IntelliJ hoặc ô nhập nhiều dòng trên trình duyệt.
+  Số 20 là mili giây giữa hai phím; thử thêm 5 và 0.
+  Công cụ gõ 8 dòng, chọn tất cả rồi chép vào clipboard để so sánh.
+  Không bấm phím hay chuột cho đến khi có kết quả.

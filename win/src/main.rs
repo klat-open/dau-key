@@ -1,12 +1,20 @@
 #![windows_subsystem = "windows"]
-//! Bộ gõ TV cho Windows: hook bàn phím và SendInput.
+//! Dấu Key cho Windows: hook bàn phím và SendInput.
+//!
+//! Không dùng thư viện chuẩn của Rust: thư viện đó đòi Windows 10 trở lên
+//! và làm tệp chạy lớn hơn nhiều.
+#![no_std]
+#![no_main]
+extern crate alloc;
 mod api;
 mod config;
 mod rivals;
+mod rt;
 use api::*;
-use bogo_core::{hotkeys::{self, Hotkey, SetError}, Action, Engine, MacroTable, Method};
+use daukey_core::{hotkeys::{self, Hotkey, SetError}, Action, Engine, MacroTable, Method};
 use config::{Config, ACTIONS};
-use std::cell::RefCell;
+use alloc::{format, string::{String, ToString}, vec::Vec};
+use core::cell::RefCell;
 
 /// Đánh dấu phím do chính bộ gõ gửi, để hook bỏ qua.
 const TAG: usize = 0x4247_5456;
@@ -18,9 +26,12 @@ const OPEN_DIALOG: usize = 99;
 const WM_CAPTURED: u32 = 0x8003;
 
 struct App { eng: Engine, cfg: Config, hwnd: H, fg: H, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>, dlg: H, rows: [H; 5], icons: [H; 2], hooks: [H; 2] }
-thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
+/// Chỉ luồng chính chạm vào: hook và cửa sổ đều được gọi trên luồng này.
+struct Main(RefCell<Option<App>>);
+unsafe impl Sync for Main {}
+static APP: Main = Main(RefCell::new(None));
 fn app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
-    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
+    APP.0.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f))
 }
 fn down(vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) < 0 } }
 
@@ -147,7 +158,7 @@ impl App {
                 if self.cfg.exclude.len() == n { self.cfg.exclude.push(exe); }
                 self.fg = 0;
             }
-            _ => { let _ = std::process::Command::new("notepad.exe").arg(self.cfg.macro_path()).spawn(); return; }
+            _ => { self.cfg.macros(); rt::open("notepad.exe", &format!("\"{}\"", self.cfg.macro_path())); return; }
         }
         self.save();
     }
@@ -163,7 +174,7 @@ impl App {
             d.msg = WM_TRAY;
             let vi = self.eng.opt.vietnamese;
             d.icon = self.icons[vi as usize];
-            let tip = w(if vi { "Bộ gõ TV: tiếng Việt" } else { "Bộ gõ TV: tiếng Anh" });
+            let tip = w(if vi { "Dấu Key: tiếng Việt" } else { "Dấu Key: tiếng Anh" });
             d.tip[..tip.len()].copy_from_slice(&tip);
             Shell_NotifyIconW(op, &mut d);
         }
@@ -200,7 +211,7 @@ fn run_key<R>(f: impl FnOnce(H, W) -> R) -> R {
     unsafe {
         let mut k = 0;
         RegCreateKeyExW(0x8000_0001u32 as i32 as isize, w(RUN).as_ptr(), 0, core::ptr::null(), 0, 0x2001F, 0, &mut k, core::ptr::null_mut());
-        let r = f(k, w("BoGoTV").as_ptr());
+        let r = f(k, w("DauKey").as_ptr());
         RegCloseKey(k);
         r
     }
@@ -211,7 +222,7 @@ fn autostart() -> bool {
 fn set_autostart(on: bool) {
     run_key(|k, n| unsafe {
         if on {
-            let p = w(&format!("\"{}\"", std::env::current_exe().unwrap_or_default().display()));
+            let p = w(&format!("\"{}\"", rt::exe_path()));
             RegSetValueExW(k, n, 0, 1, p.as_ptr() as *const u8, p.len() as u32 * 2);
         } else { RegDeleteValueW(k, n); }
     });
@@ -277,7 +288,7 @@ fn open_dialog() {
             SendMessageW(c, 0x30, GetStockObject(17) as usize, 1);
             c
         };
-        let d = make("BoGoTV", "Phím tắt - Bộ gõ TV", 0x10C8_0000, 200, 200, 470, 270, 0, 0);
+        let d = make("DauKey", "Phím tắt - Dấu Key", 0x10C8_0000, 200, 200, 470, 270, 0, 0);
         let mut rows = [0; 5];
         for (i, a) in ACTIONS.iter().enumerate() {
             let y = 14 + 32 * i as i32;
@@ -308,7 +319,7 @@ fn finish_capture(i: usize, l: isize) {
             Some(Err(SetError::Unusable)) => "Phím tắt cần có Ctrl, Alt hoặc Win, hoặc là F1 đến F12.".into(),
             _ => String::new(),
         };
-        if !msg.is_empty() { unsafe { MessageBoxW(app(|a| a.dlg).unwrap_or(0), w(&msg).as_ptr(), w("Bộ gõ TV").as_ptr(), 0x30); } }
+        if !msg.is_empty() { unsafe { MessageBoxW(app(|a| a.dlg).unwrap_or(0), w(&msg).as_ptr(), w("Dấu Key").as_ptr(), 0x30); } }
     }
     refresh_dialog();
 }
@@ -363,18 +374,18 @@ fn icon(t: &str, color: u32) -> H {
     }
 }
 
-fn main() {
+fn run() {
     unsafe {
-        CreateMutexW(0, 0, w("BoGoTV").as_ptr());
+        CreateMutexW(0, 0, w("DauKey").as_ptr());
         if GetLastError() == 183 {
             // Đã chạy: mở cửa sổ phím tắt của bản đang chạy.
-            let h = FindWindowW(w("BoGoTV").as_ptr(), w("BoGoTV").as_ptr());
+            let h = FindWindowW(w("DauKey").as_ptr(), w("DauKey").as_ptr());
             if h != 0 { PostMessageW(h, WM_ACTION, OPEN_DIALOG, 0); }
             return;
         }
         if !rivals::resolve() { return; }
         let inst = GetModuleHandleW(core::ptr::null());
-        let class = w("BoGoTV");
+        let class = w("DauKey");
         let wc = WNDCLASS { style: 0, proc_: wndproc, ce: 0, we: 0, inst, icon: 0, cursor: LoadCursorW(0, 32512), bg: 16, menu: core::ptr::null(), name: class.as_ptr() };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, inst, 0);
@@ -385,10 +396,21 @@ fn main() {
             icons: [icon("E", 0x808080), icon("V", 0x2020C8)], hooks: [0; 2] };
         a.rehook();
         a.tray(0);
-        APP.with(|x| *x.borrow_mut() = Some(a));
+        *APP.0.borrow_mut() = Some(a);
         SetTimer(hwnd, 1, 30_000, 0);
         let mut m: MSG = core::mem::zeroed();
         while GetMessageW(&mut m, 0, 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); }
         app(|a| { a.tray(2); for h in a.hooks { UnhookWindowsHookEx(h); } });
     }
 }
+
+/// Điểm vào của tệp chạy (thay cho phần khởi động của thư viện C).
+#[no_mangle]
+pub unsafe extern "C" fn mainCRTStartup() -> ! {
+    run();
+    ExitProcess(0)
+}
+
+// Thư viện `alloc` dựng sẵn tham chiếu các tên này; với panic = "abort" chúng không bao giờ được gọi.
+#[no_mangle] pub extern "C" fn rust_eh_personality() {}
+#[no_mangle] pub extern "C" fn _Unwind_Resume() -> ! { unsafe { ExitProcess(102) } }
