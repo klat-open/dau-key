@@ -54,6 +54,8 @@ pub struct Options {
     pub fix_tone: bool,
     /// Giữ nguyên từ trong `Engine::keep`.
     pub keep_words: bool,
+    /// Trả lại phím đã gõ khi từ có trong `Engine::english` và chữ đang hiện không phải âm tiết tiếng Việt.
+    pub english: bool,
 }
 
 impl Default for Options {
@@ -61,7 +63,7 @@ impl Default for Options {
         Options { keymap: Method::Telex.keymap(), charset: Charset::Unicode, vietnamese: true, modern_tone: true,
                   spell: true, restore_invalid: true, free_marking: true, loose_initials: false, brackets: false,
                   macros: true, macros_always: true, macros_case: true, quick_consonants: false, quick_start: false,
-                  quick_end: false, auto_sac: false, shorthand: false, auto_cap: false, double_space: false, fix_tone: false, keep_words: true }
+                  quick_end: false, auto_sac: false, shorthand: false, auto_cap: false, double_space: false, fix_tone: false, keep_words: true, english: true }
     }
 }
 
@@ -92,6 +94,8 @@ pub struct Engine {
     pub misspelt: bool,
     /// Từ người dùng muốn giữ nguyên như phím đã gõ, chữ thường, đã sắp xếp.
     pub keep: Vec<String>,
+    /// Từ tiếng Anh hay bị kiểu gõ làm sai, chữ thường, đã sắp xếp, mỗi dòng một từ.
+    pub english: &'static str,
     /// Phần đứng trước từ hiện tại, khi có chữ viết tắt chứa dấu câu ("n/c").
     prefix: String,
     /// 1: vừa hết câu; 2: đã có dấu cách hoặc xuống dòng, chữ sau sẽ viết hoa.
@@ -108,8 +112,10 @@ pub struct Engine {
     raw_ok: bool,
     /// Phần còn lại của từ gõ nguyên văn (sau khi người dùng hủy dấu).
     literal: bool,
-    /// Từ quá dài hoặc vừa hoàn tác gõ tắt: không xử lý khi ngắt từ.
+    /// Từ quá dài: không xử lý khi ngắt từ.
     skip_break: bool,
+    /// Vừa hoàn tác gõ tắt: giữ chữ viết tắt cho tới khi người dùng sửa nó.
+    undone: bool,
     expanded: Option<Expanded>,
 }
 
@@ -117,9 +123,9 @@ const MAX_WORD: usize = 64;
 
 impl Engine {
     pub fn new(opt: Options) -> Self {
-        Engine { opt, table: MacroTable::default(), extra: MacroTable::default(), closed: None, misspelt: false, keep: Vec::new(), prefix: String::new(), sentence: 0, spaced: false,
+        Engine { opt, table: MacroTable::default(), extra: MacroTable::default(), closed: None, misspelt: false, keep: Vec::new(), english: "", prefix: String::new(), sentence: 0, spaced: false,
                  escaped: false, direct: None, word: Vec::new(), tone: 0, raw: String::new(),
-                 raw_ok: true, literal: false, skip_break: false, expanded: None }
+                 raw_ok: true, literal: false, skip_break: false, undone: false, expanded: None }
     }
 
     /// Quên từ đang gõ: con trỏ di chuyển, đổi cửa sổ, bấm chuột.
@@ -137,6 +143,7 @@ impl Engine {
         self.raw_ok = true;
         self.literal = false;
         self.skip_break = false;
+        self.undone = false;
         self.escaped = false;
         self.direct = None;
         self.expanded = None;
@@ -148,6 +155,7 @@ impl Engine {
         self.closed = None;
         self.spaced = false;
         let before = self.shown();
+        self.undone = false;
         let mut c = typed;
         if self.opt.auto_cap && self.sentence == 2 && self.word.is_empty() { c = c.to_ascii_uppercase(); }
         self.sentence = 0;
@@ -199,7 +207,7 @@ impl Engine {
         let mut after = shown.clone();
         self.misspelt = self.opt.vietnamese && !self.literal && self.has_vowel() && shown != self.raw && !self.complete()
             && self.word.iter().any(|l| l.mark != Mark::None) | (self.tone > 0);
-        if !full.is_empty() && !self.skip_break {
+        if !full.is_empty() && !self.skip_break && !self.undone {
             let look = |t: &str| if macros { self.table.expand(t, self.opt.macros_case) } else { None }
                 .or_else(|| if self.opt.vietnamese { self.extra.expand(t, self.opt.macros_case) } else { None });
             let mut hit = None;
@@ -218,6 +226,10 @@ impl Engine {
                 act = Action::Replace { del: charset::encode(&short, cs).chars().count(), ins };
                 after.clear();
                 self.prefix.clear();
+            } else if self.opt.vietnamese && self.opt.english && self.raw_ok && shown != self.raw
+                && (!self.complete() || split_tones(&self.raw)) && has_line(self.english, &self.raw.to_lowercase()) {
+                // Cả khi phím gõ đôi đã hủy dấu và làm mất một chữ: "different" -> "diferent".
+                sac = Some(self.raw.clone());
             } else if self.opt.vietnamese && !self.literal && !shown.is_empty() {
                 let keep = self.opt.keep_words && self.raw_ok && shown != self.raw
                     && self.keep.binary_search(&self.raw.to_lowercase()).is_ok();
@@ -251,7 +263,7 @@ impl Engine {
         };
         self.prefix = if hold { core::mem::take(&mut self.prefix) + &after + &c.to_string() } else { String::new() };
         // Còn đúng chữ của lõi trong ứng dụng thì nhớ lại, để xóa dấu cách rồi bỏ dấu tiếp.
-        let keep = !matches!(c, '\n' | '\t') && !self.word.is_empty() && !self.skip_break && after == self.text();
+        let keep = !matches!(c, '\n' | '\t') && !self.word.is_empty() && !self.skip_break && !self.undone && after == self.text();
         let closed = keep.then(|| Closed { word: core::mem::take(&mut self.word), tone: self.tone, raw: core::mem::take(&mut self.raw),
             raw_ok: self.raw_ok, literal: self.literal });
         self.clear_word();
@@ -267,7 +279,7 @@ impl Engine {
             self.reset();
             for c in e.short.chars() { self.push_shown(c); }
             self.literal = true;
-            self.skip_break = true;
+            self.undone = true;
             return Action::Replace { del: e.len + 1, ins: charset::encode(&e.short, self.opt.charset) };
         }
         if let (true, Some(c)) = (self.word.is_empty(), self.closed.take()) {
@@ -278,6 +290,8 @@ impl Engine {
         if self.word.is_empty() { self.reset(); return Action::Pass; }
         let before = self.shown();
         let tone_deleted = self.tone_pos() == Some(self.word.len() - 1);
+        // Sửa chữ viết tắt vừa hoàn tác: từ đó lại được bung và bỏ dấu như thường.
+        if core::mem::take(&mut self.undone) { self.literal = false; }
         self.word.pop();
         self.raw_ok = false;
         self.direct = None;
@@ -648,6 +662,32 @@ impl Engine {
         self.word.pop();
         false
     }
+}
+
+/// Có hai phím dấu thanh Telex khác nhau và cách nhau ("refer", "virus"). Gõ tiếng Việt chỉ sửa dấu bằng
+/// phím liền sau ("cars" -> "cá") hoặc ở cuối từ, và khi đó cũng hiếm khi trùng một từ tiếng Anh.
+pub fn split_tones(raw: &str) -> bool {
+    let mut last = (0, ' ');
+    raw.to_ascii_lowercase().chars().enumerate().skip(1).filter(|x| matches!(x.1, 's' | 'f' | 'r' | 'x' | 'j')).any(|(i, c)| {
+        let old = core::mem::replace(&mut last, (i, c));
+        old.0 > 0 && old.1 != c && i > old.0 + 1
+    })
+}
+
+/// Tìm nhị phân một dòng trong văn bản đã sắp xếp theo byte.
+fn has_line(text: &str, w: &str) -> bool {
+    let (mut lo, mut hi) = (0, text.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let start = text.as_bytes()[..mid].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let end = text.as_bytes()[mid..].iter().position(|&b| b == b'\n').map_or(text.len(), |i| mid + i);
+        match text[start..end].cmp(w) {
+            core::cmp::Ordering::Equal => return true,
+            core::cmp::Ordering::Less => lo = end + 1,
+            core::cmp::Ordering::Greater => hi = start,
+        }
+    }
+    false
 }
 
 /// Từ này có phải một âm tiết tiếng Việt trọn vẹn không.

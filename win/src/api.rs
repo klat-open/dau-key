@@ -65,6 +65,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn GetForegroundWindow() -> H;
     pub fn SetForegroundWindow(h: H) -> i32;
     pub fn GetWindowThreadProcessId(h: H, pid: *mut u32) -> u32;
+    pub fn GetKeyboardLayout(thread: u32) -> H;
     pub fn GetMessageW(m: *mut MSG, h: H, a: u32, b: u32) -> i32;
     pub fn PeekMessageW(m: *mut MSG, h: H, a: u32, b: u32, r: u32) -> i32;
     pub fn TranslateMessage(m: *const MSG) -> i32;

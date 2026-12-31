@@ -33,8 +33,9 @@ pub type Keys = Hotkeys<N_ACT>;
 pub enum F { Viet, Modern, Spell, Restore, Free, Loose, Brackets, Keep, AutoCap, DoubleSpace,
     Macros, MacrosAlways, MacrosCase, Shorthand, QuickStart, QuickEnd, AutoSac, QuickDouble,
     PerApp, Clip, ShowPanel, Beep, English, StripConv,
-    FixTone, Chat, Symbols, BeepBad, Admin }
-pub const FLAGS: [(&str, &str, &str, bool); 29] = [
+    FixTone, Chat, Symbols, BeepBad, Admin,
+    Words, Cjk, Yield, MacrosOff }
+pub const FLAGS: [(&str, &str, &str, bool); 33] = [
     ("tieng_viet", "Gõ tiếng Việt", "Type Vietnamese", true),
     ("dau_kieu_moi", "Đặt dấu kiểu mới (hoà, thuý)", "Modern tone placement (hoà, thuý)", true),
     ("kiem_tra_chinh_ta", "Kiểm tra chính tả khi bỏ dấu", "Check spelling while typing", true),
@@ -64,6 +65,10 @@ pub const FLAGS: [(&str, &str, &str, bool); 29] = [
     ("ky_hieu", "Ký hiệu có sẵn (\\alpha = α, \\leq = ≤...)", "Built-in symbols (\\alpha = α, \\leq = ≤...)", false),
     ("bao_sai", "Phát tiếng bíp khi từ có dấu sai chính tả", "Beep on misspelt words", false),
     ("quyen_admin", "Luôn chạy với quyền quản trị (Windows sẽ hỏi mỗi lần mở)", "Always run as administrator (Windows asks each time)", false),
+    ("giu_tieng_anh", "Giữ đúng từ tiếng Anh khi gõ Telex (different, office...)", "Keep English words intact in Telex (different, office...)", true),
+    ("ngung_cjk", "Tạm ngừng khi dùng bàn phím Nhật, Trung, Hàn", "Pause on Japanese, Chinese, Korean keyboards", true),
+    ("nhuong_phim_tat", "Nhường phím tắt cho ứng dụng đã loại trừ", "Leave hotkeys to excluded applications", true),
+    ("go_tat_loai_tru", "Gõ tắt cả trong ứng dụng đã loại trừ", "Macros in excluded applications too", false),
 ];
 
 /// Tên tiếng Anh của những tên trong lõi viết bằng tiếng Việt.
@@ -138,6 +143,8 @@ const MACROS: &str = "; Mỗi dòng: viết tắt=nội dung\r\nvn=Việt Nam\r\
 /// Ngăn cách phần cài đặt và bảng gõ tắt trong tệp xuất.
 const BACKUP: &str = "[bang_go_tat]";
 const KEEP: &str = include_str!("keep.txt");
+/// Tạo bằng core/examples/tu-tieng-anh.rs; nguồn và giấy phép: THIRD-PARTY.txt.
+pub const ENGLISH: &str = include_str!("en.txt");
 
 fn dir() -> String {
     let here = rt::exe_dir();
@@ -260,7 +267,7 @@ impl Config {
             free_marking: f(F::Free), loose_initials: f(F::Loose), brackets: f(F::Brackets), macros: f(F::Macros),
             macros_always: f(F::MacrosAlways), macros_case: f(F::MacrosCase), quick_consonants: f(F::QuickDouble), quick_start: f(F::QuickStart),
             quick_end: f(F::QuickEnd), auto_sac: f(F::AutoSac), shorthand: f(F::Shorthand), auto_cap: f(F::AutoCap),
-            double_space: f(F::DoubleSpace), keep_words: f(F::Keep),
+            double_space: f(F::DoubleSpace), keep_words: f(F::Keep), english: f(F::Words),
         }
     }
 

@@ -1,4 +1,4 @@
-DẤU KEY 0.3.7 - BẢN THỬ
+DẤU KEY 0.3.8 - BẢN THỬ
 
 CHẠY
   Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.

@@ -27,13 +27,15 @@ fn unescape(v: &str) -> String {
 pub struct MacroTable { pub items: Vec<(String, String)> }
 
 impl MacroTable {
-    /// Mỗi dòng "viết tắt=nội dung" hoặc "viết tắt:nội dung" (kiểu UniKey, EVKey).
+    /// Mỗi dòng "viết tắt=nội dung" "viết tắt:nội dung" (UniKey) hoặc "viết tắt||nội dung" (EVKey).
     /// Dòng bắt đầu bằng ';' là chú thích, trừ khi có dạng ";x=nội dung" không có dấu cách.
     /// "\n" trong nội dung là xuống dòng, "\\n" là đúng hai ký tự "\n".
     pub fn parse(text: &str) -> Self {
         let mut t = MacroTable { items: text.trim_start_matches('\u{feff}').lines().filter_map(|l| {
-            let i = l.find(['=', ':'])?;
-            let (k, v) = (l[..i].trim(), l[i + 1..].trim());
+            // Dấu ngăn cách là dấu đứng trước: "web||https://a.vn", "or=a||b".
+            let i = l.find(['=', ':'])
+                .into_iter().chain(l.find("||").filter(|&i| i > 0)).min()?;
+            let (k, v) = (l[..i].trim(), l[i..].strip_prefix("||").unwrap_or(&l[i + 1..]).trim());
             if k.is_empty() || v.is_empty() || k.contains([' ', '\t']) { return None; }
             Some((k.to_lowercase(), unescape(v)))
         }).collect() };
@@ -49,10 +51,10 @@ impl MacroTable {
     pub fn text(&self) -> String {
         self.items.iter().map(|(k, v)| format!("{k}={}\r\n", escape(v))).collect()
     }
-    /// `v` là nội dung thật, có thể có nhiều dòng. false: chữ viết tắt trống, có dấu cách hoặc có dấu "=" ":".
+    /// `v` là nội dung thật, có thể có nhiều dòng. false: chữ viết tắt trống, có dấu cách hoặc có dấu "=" ":" "||".
     pub fn set(&mut self, k: &str, v: &str) -> bool {
         let k = k.trim().to_lowercase();
-        if k.is_empty() || v.trim().is_empty() || k.contains([' ', '=', ':']) { return false; }
+        if k.is_empty() || v.trim().is_empty() || k.contains([' ', '=', ':']) || k.contains("||") { return false; }
         self.items.push((k, v.trim().replace("\r\n", "\n")));
         self.tidy();
         true

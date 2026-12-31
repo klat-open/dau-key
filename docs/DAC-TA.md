@@ -113,6 +113,13 @@ Khi kết thúc từ, nếu từ không phải âm tiết tiếng Việt thì tr
 
 Một số từ tiếng Anh tình cờ thành âm tiết hợp lệ, ví dụ `test` cho "tét". Các từ này nằm trong danh sách giữ nguyên, có sẵn 196 từ và sửa được trong bảng điều khiển. Những từ trùng với chữ Việt hay dùng (`his`, `list`, `nest`) không có trong danh sách mặc định.
 
+Danh sách từ tiếng Anh có sẵn (`win/src/en.txt`, hơn 3.400 từ) giữ đúng các từ mà Telex làm mất chữ hoặc làm hỏng, ví dụ `different`, `office`, `message`, `reference`. Khi kết thúc từ, chữ được trả về đúng phím đã gõ nếu từ có trong danh sách và một trong hai điều sau đúng:
+
+1. Chữ đang hiện không phải âm tiết tiếng Việt.
+2. Từ có hai phím dấu thanh khác nhau, cách nhau, ví dụ `refer`, `virus`.
+
+Cách gõ quen tay được giữ: `off` vẫn cho "of", `cars` vẫn cho "cá". Trong 20.000 từ tiếng Anh thông dụng, số từ sai giảm từ 1.233 còn 536; phần còn lại chủ yếu trùng với âm tiết tiếng Việt, như `see` cho "sê". Danh sách lọc từ SCOWL, giấy phép trong `THIRD-PARTY.txt`. Tắt bằng `giu_tieng_anh`.
+
 Phím "trả từ về phím đã gõ" (mặc định Ctrl+Alt) đổi ngay từ đang gõ về đúng các phím đã nhấn.
 
 ### 4.4 Tùy chọn khác
@@ -174,13 +181,13 @@ Chuyển tệp .rtf và chuyển vùng chọn hoặc clipboard có định dạn
 
 ## 5. Gõ tắt
 
-Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển hoặc bằng tay. Mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`; Trong bảng điều khiển, nội dung soạn được bằng nhiều dòng: nhấn Enter để xuống dòng. Trong tệp, mỗi mục nằm trên một dòng: `\n` là xuống dòng, `\\n` là đúng hai ký tự `\n`. Nhập được tệp gõ tắt dạng `viết tắt:nội dung` của UniKey. Tệp `vknt.aut` của VietKey chưa đọc được.
+Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển hoặc bằng tay. Mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`. Trong bảng điều khiển, nội dung soạn được bằng nhiều dòng: nhấn Enter để xuống dòng. Trong tệp, mỗi mục nằm trên một dòng: `\n` là xuống dòng, `\\n` là đúng hai ký tự `\n`. Nhập được tệp gõ tắt dạng `viết tắt:nội dung` của UniKey và `viết tắt||nội dung` của EVKey; dấu ngăn cách đứng trước được dùng. Tệp `vknt.aut` của VietKey chưa đọc được.
 
 1. Chữ bung ra khi gõ dấu cách, Enter, Tab hoặc dấu câu. Phím đó được gửi sau khi chữ đã thay xong, trong cùng một lần gửi.
 2. `vn`, `Vn`, `VN` cho ra nguyên văn, hoa chữ đầu, hoa toàn bộ. Tắt được.
-3. Backspace ngay sau khi bung sẽ trả lại chữ viết tắt. Không áp dụng khi phím ngắt là Enter hoặc Tab.
+3. Backspace ngay sau khi bung sẽ trả lại chữ viết tắt. Không áp dụng khi phím ngắt là Enter hoặc Tab. Gõ dấu cách ngay thì giữ nguyên chữ viết tắt; sửa chữ viết tắt (`bbm` thành `bbh`) thì nó lại được bung.
 4. Gõ tắt hoạt động cả khi tắt tiếng Việt. Tắt được.
-5. Chữ viết tắt được chứa dấu câu, ví dụ `n/c`, `#dc`, trừ dấu cách, `=` và `:`.
+5. Chữ viết tắt được chứa dấu câu, ví dụ `n/c`, `#dc`, trừ dấu cách, `=`, `:` và `||`.
 6. Gõ đôi phụ âm là tùy chọn riêng, mặc định tắt: `cc`→ch, `gg`→gi, `kk`→kh, `nn`→ng, `pp`→ph, `qq`→qu, `tt`→th.
 
 7. Hai bảng có sẵn, mặc định tắt: viết tắt khi nhắn tin (`dc`, `ntn`) và ký hiệu theo tên LaTeX (`\alpha` thành α). Mục trùng trong bảng của người dùng được ưu tiên.
@@ -222,6 +229,9 @@ Mỗi ứng dụng, nhận theo tên tệp chạy, có bốn lựa chọn. Lựa
 2. Biểu tượng cạnh đồng hồ cho biết chế độ của ứng dụng đang mở.
 3. Mặc định có sẵn quy tắc hủy gợi ý cho Excel, Chrome, Edge, Brave, Firefox, Opera, Vivaldi, Cốc Cốc.
 4. Ứng dụng Windows Store được nhận theo tiến trình bên trong khung `applicationframehost.exe`.
+5. Ứng dụng đã loại trừ nhận mọi phím tắt của Dấu Key, trừ phím "Loại trừ ứng dụng đang mở" vì phím đó còn dùng để bỏ loại trừ. Tắt được (`nhuong_phim_tat`).
+6. Có tùy chọn gõ tắt cả trong ứng dụng đã loại trừ, mặc định tắt (`go_tat_loai_tru`). Khi đó chỉ có gõ tắt, không bỏ dấu.
+7. Khi cửa sổ đang mở dùng bàn phím Trung, Nhật hoặc Hàn thì Dấu Key để mọi chữ đi thẳng; phím tắt vẫn dùng được. Tắt được (`ngung_cjk`).
 
 ## 7. Giao diện
 
@@ -349,6 +359,10 @@ Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất 
 | `ky_hieu` | Bảng ký hiệu có sẵn | 0 |
 | `bao_sai` | Phát tiếng bíp khi từ có dấu sai chính tả | 0 |
 | `quyen_admin` | Luôn chạy với quyền quản trị | 0 |
+| `giu_tieng_anh` | Giữ đúng từ tiếng Anh khi gõ Telex | 1 |
+| `ngung_cjk` | Tạm ngừng khi dùng bàn phím Nhật, Trung, Hàn | 1 |
+| `nhuong_phim_tat` | Nhường phím tắt cho ứng dụng đã loại trừ | 1 |
+| `go_tat_loai_tru` | Gõ tắt cả trong ứng dụng đã loại trừ | 0 |
 | `nen` | Nền: `he_thong`, `sang`, `toi` | `he_thong` |
 | `tep_go_tat` | Tệp gõ tắt đang dùng | `gotat.txt` |
 | `ung_dung` | Cấu hình riêng, dạng `tên.exe,chế độ,kiểu gõ,bảng mã,cách gửi`, cách nhau bằng dấu gạch đứng | Xem mục 6.1 |
@@ -386,9 +400,9 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 
 | Tầng | Nội dung | Kết quả ngày 31/12/2026 |
 | --- | --- | --- |
-| Lõi | 27 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
+| Lõi | 30 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
-| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 30 phép thử, sai 0 |
+| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng, từ tiếng Anh, ứng dụng loại trừ, bàn phím Nhật | 40 phép thử, sai 0 |
 | Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, đổi nền, lưu và xóa cấu hình riêng, nhập và xuất từng phần, nhập tệp gõ tắt UniKey | Đạt |
 | Độ trễ hệ thống | Wine x64, `daukey-test do-tre`, trễ nhất của phím và chuột khi mở ứng dụng / đổi nền / mở lại bảng | 4,7 / 2,8 / 12,5 ms (bản 0.3.3: 467 / 67 / 357 ms) |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |

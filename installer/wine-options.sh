@@ -14,6 +14,7 @@ go() {
   $W wine taskkill /im daukey.exe >/dev/null 2>&1; wait
 }
 E=daukey-test.exe
+go "" go "a " "a" >/dev/null  # làm nóng Wine
 go "" chuot-caps
 # Kiểu mới là mặc định, kể cả với tệp của bản cũ; lựa chọn đã lưu ở bản mới thì được giữ.
 go "dau_kieu_moi=0" go "hoaf thuyr khoer " "hoà thuỷ khoẻ"
@@ -47,3 +48,21 @@ mv gotat.cu gotat.txt
 go "sua_hoi_nga=1" go "nhuwngr Mooir nghir " "những Mỗi nghỉ"
 go "viet_tat_chat=1;ky_hieu=1" go "dc \\alpha \\leq " "được α ≤"
 go "bang_ma=vps" go "aas " "$(python3 -c 'print(bytes([0xc3]).decode("cp1252"))')"
+# Từ tiếng Anh, gõ tắt đã hoàn tác, bàn phím Nhật, ứng dụng đã loại trừ.
+go "" go "different Office reference virus off tesst " "different Office reference virus of test"
+go "giu_tieng_anh=0" go "office " "ofice"
+go "" go "vn <<n ko " "Việt Nam không"
+go "ung_dung=$E,tat,,," go "vn tieengs " "vn tieengs"
+go "go_tat_loai_tru=1;ung_dung=$E,tat,,," go "vn tieengs vn/ko " "Việt Nam tieengs Việt Nam/không"
+go "phim_chu_hoa=Ctrl+Shift+F8;ung_dung=$E,tat,,," vung-chon F8 "tiếng Việt" "tiếng Việt"
+go "nhuong_phim_tat=0;phim_chu_hoa=Ctrl+Shift+F8;ung_dung=$E,tat,,," vung-chon F8 "tiếng Việt" "TIẾNG VIỆT"
+for x in "1 1" "0 0"; do set -- $x
+  go "ban_cau_hinh=2;tieng_viet=1;nhuong_phim_tat=$1;ung_dung=$E,tat,,," ctrl-shift
+  grep -q "^tieng_viet=$2" daukey.ini && echo "Ctrl+Shift, nhường=$1: đúng" || echo "SAI: Ctrl+Shift, nhường=$1"
+done
+# Wine lấy bàn phím theo ngôn ngữ hệ thống.
+if locale -a | grep -q ja_JP; then
+  W=${W/C.UTF-8/ja_JP.UTF-8}
+  go "" go "tieengs " "tieengs"
+  go "ngung_cjk=0" go "tieengs " "tiếng"
+fi

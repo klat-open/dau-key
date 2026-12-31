@@ -3,7 +3,7 @@
 //! Windows bắt mọi phím của cả máy chờ hook trả lời, nên luồng này chỉ làm việc ngắn:
 //! không đọc ghi tệp, không vẽ, không tạo cửa sổ hiện ra màn hình, không gọi vào giao diện.
 //! Chuột không dùng hook mà nhận tin qua Raw Input: Windows gửi tin rồi đi tiếp, không phải chờ.
-use crate::{api::*, clip, config::{Config, Rule, F, OFF, SUGGEST_FIX}, TAG, WM_ACTION, WM_CAPTURED, WM_RESTORE, WM_TOGGLED, WM_TRAY_ICON};
+use crate::{api::*, clip, config::{Config, Rule, ENGLISH, F, OFF, SUGGEST_FIX}, TAG, WM_ACTION, WM_CAPTURED, WM_RESTORE, WM_TOGGLED, WM_TRAY_ICON};
 use daukey_core::{hotkeys::{self, Hotkey}, Action, Engine, MacroTable};
 use alloc::{string::String, vec::Vec};
 use core::{cell::UnsafeCell, sync::atomic::{AtomicU32, Ordering::SeqCst}};
@@ -60,6 +60,7 @@ pub fn start(cfg: &Config, table: MacroTable, ui: H) {
     eng.table = table;
     eng.extra = cfg.extra();
     eng.keep = cfg.keep.clone();
+    eng.english = ENGLISH;
     let mut t = Typing { eng, cfg: cfg.clone(), fg: 0, exe: String::new(), rule: Rule::default(), viet: true, chord: 0, plain: false,
         capture: None, modes: Vec::new(), clip_old: None, ui, win: 0, hook: 0 };
     t.profile();
@@ -211,9 +212,10 @@ impl Typing {
             self.captured(i, l);
             return true;
         }
-        if let Some(i) = self.cfg.keys.find(hk) { self.action(i); return true; }
         self.focus();
-        if self.rule.v[0] == OFF || self.plain { return false; }
+        if let Some(i) = self.hotkey(hk) { self.action(i); return true; }
+        if self.plain || self.rule.v[0] == OFF && !(self.cfg.on(F::Macros) && self.cfg.on(F::MacrosOff)) { return false; }
+        if self.cfg.on(F::Cjk) && cjk(self.fg) { self.eng.reset(); return false; }
         if down(0x11) || down(0x12) || down(0x5B) || down(0x5C) { self.eng.reset(); return false; }
         let shift = down(0x10);
         let mut brk = false;
@@ -249,7 +251,15 @@ impl Typing {
         if hk.mods == 0 { return; }
         if let Some(i) = self.capture {
             if hk.usable() { self.captured(i, (hk.mods as isize) << 8); }
-        } else if let Some(i) = self.cfg.keys.find(hk) { self.action(i); }
+        } else {
+            self.focus();
+            if let Some(i) = self.hotkey(hk) { self.action(i); }
+        }
+    }
+    /// Phím tắt có tác dụng ở cửa sổ đang mở. Ứng dụng đã loại trừ được nhận mọi phím,
+    /// trừ phím "Loại trừ ứng dụng đang mở", vì phím đó còn dùng để bỏ loại trừ.
+    fn hotkey(&self, hk: Hotkey) -> Option<usize> {
+        self.cfg.keys.find(hk).filter(|&i| i == 3 || self.rule.v[0] != OFF || !self.cfg.on(F::Yield))
     }
     fn captured(&mut self, i: usize, l: isize) { self.capture = None; self.post(WM_CAPTURED, i, l); }
     fn post(&self, m: u32, w: usize, l: isize) { unsafe { PostMessageW(self.ui, m, w, l); } }
@@ -314,6 +324,11 @@ impl Typing {
         }
         self.eng.opt = self.cfg.options(&self.rule);
         self.eng.opt.vietnamese = self.viet;
+        if self.rule.v[0] == OFF {
+            // Chỉ còn gõ tắt, nếu được bật.
+            let o = &mut self.eng.opt;
+            (o.vietnamese, o.macros_always, o.auto_cap, o.double_space) = (false, true, false, false);
+        }
     }
     /// Đặt `ins` vào clipboard để dán. false: clipboard đang giữ ảnh hoặc tệp, hãy gửi như thường.
     fn paste(&mut self, ins: &str) -> bool {
@@ -325,6 +340,11 @@ impl Typing {
         self.post(WM_RESTORE, 0, 0);
         true
     }
+}
+/// Cửa sổ đang dùng bàn phím Trung, Nhật hoặc Hàn.
+fn cjk(h: H) -> bool {
+    let lang = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(h, core::ptr::null_mut())) } & 0x3FF;
+    matches!(lang, 0x04 | 0x11 | 0x12)
 }
 /// Ký tự của phím dấu câu, theo bàn phím US.
 fn punct(vk: u32, shift: bool) -> Option<char> {

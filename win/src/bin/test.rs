@@ -238,6 +238,13 @@ fn main() {
                 check(read_edit().trim_end(), want);
             }
         }
+        // Chỉ nhấn Ctrl+Shift một lần; kết quả xem trong daukey.ini.
+        "ctrl-shift" => {
+            own_window(false);
+            for i in [key_input(0x11, 0, 0, 0), key_input(0x10, 0, 0, 0), key_input(0x10, 0, 2, 0), key_input(0x11, 0, 2, 0)] { send(&[i]); }
+            pump(2500);
+            return;
+        }
         "go" => {
             own_window(false);
             typed(&a[2], 5);

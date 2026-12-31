@@ -232,8 +232,9 @@ fn fill_window(d: H, want: &[usize]) {
         make(0, "BUTTON", "", 0x1_000B, 0, MODE, [105, 88, 200, 26]);
         for (i, f) in [F::Spell, F::Restore, F::Modern, F::Free].into_iter().enumerate() { flag(0, f, 20, 120 + 28 * i as i32, 295); }
         for (i, f) in [F::Brackets, F::AutoCap, F::DoubleSpace, F::Loose, F::FixTone].into_iter().enumerate() { flag(0, f, 325, 92 + 28 * i as i32, 300); }
-        flag(0, F::Keep, 20, 246, 600);
-        area(0, KEEP, [20, 272, 600, 150]);
+        flag(0, F::Words, 20, 232, 600);
+        flag(0, F::Keep, 20, 258, 600);
+        area(0, KEEP, [20, 282, 600, 140]);
 
         // Gõ tắt
         for (i, f) in [F::Macros, F::MacrosAlways, F::MacrosCase].into_iter().enumerate() { flag(1, f, 20, 48 + 24 * i as i32, 280); }
@@ -280,21 +281,21 @@ fn fill_window(d: H, want: &[usize]) {
             "Click a button, then press the new keys. Delete: clear. Esc: cancel. Two functions cannot share a hotkey."), [20, 388, 600, 34]);
 
         // Ứng dụng
-        for (i, f) in [F::PerApp, F::Clip].into_iter().enumerate() { flag(4, f, 20, 48 + 24 * i as i32, 600); }
-        label(4, t("Cấu hình riêng", "Per-application settings"), [20, 106, 300, 18]);
-        make(4, "LISTBOX", "", 0x21_0181, 0x200, RULES, [20, 126, 320, 298]);
+        for (f, x, y, wd) in [(F::PerApp, 20, 48, 310), (F::Cjk, 340, 48, 290), (F::Yield, 20, 72, 310), (F::MacrosOff, 340, 72, 290), (F::Clip, 20, 96, 600)] { flag(4, f, x, y, wd); }
+        label(4, t("Cấu hình riêng", "Per-application settings"), [20, 126, 300, 18]);
+        make(4, "LISTBOX", "", 0x21_0181, 0x200, RULES, [20, 146, 320, 278]);
         tell(RULES, 0x192, 1, &72i32 as *const i32 as isize);
-        label(4, t("Ứng dụng (chọn hoặc nhập tên .exe)", "Application (pick or type the .exe)"), [360, 106, 260, 18]);
-        make(4, "COMBOBOX", "", 0x21_0042, 0, APPS, [360, 126, 260, 300]);
+        label(4, t("Ứng dụng (chọn hoặc nhập tên .exe)", "Application (pick or type the .exe)"), [360, 126, 260, 18]);
+        make(4, "COMBOBOX", "", 0x21_0042, 0, APPS, [360, 146, 260, 300]);
         for (c, s) in [t("Anh/Việt", "V/E mode"), t("Kiểu gõ", "Input method"), t("Bảng mã", "Charset"), t("Cách gửi chữ", "How to send text")].iter().enumerate() {
-            let y = 160 + 50 * c as i32;
+            let y = 178 + 47 * c as i32;
             label(4, s, [360, y, 260, 18]);
             combo(4, RULE + c as i32, [360, y + 19, 260, 300]);
             for i in 0..Rule::count(c) { add(RULE + c as i32, Rule::label(c, i, en)); }
             tell(RULE + c as i32, 0x14E, 0, 0);
         }
-        button(4, t("Lưu", "Save"), RULE_SAVE, [360, 372, 125, 28]);
-        button(4, t("Xóa", "Delete"), RULE_DEL, [495, 372, 125, 28]);
+        button(4, t("Lưu", "Save"), RULE_SAVE, [360, 394, 125, 28]);
+        button(4, t("Xóa", "Delete"), RULE_DEL, [495, 394, 125, 28]);
 
         // Chuyển mã
         label(5, t("Nguồn", "From"), [20, 52, 62, 18]);
@@ -332,7 +333,7 @@ fn fill_window(d: H, want: &[usize]) {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.7  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.8  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);

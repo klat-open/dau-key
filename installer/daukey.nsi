@@ -62,6 +62,7 @@ Section "Dấu Key" Main
   !insertmacro CloseApp
   SetOutPath "$INSTDIR"
   File "/oname=daukey.exe" "${EXE}"
+  File "/oname=GIAY-PHEP.txt" "..\dist\GIAY-PHEP.txt"
   FileOpen $0 "$INSTDIR\installed" w
   ; Dấu Key đọc ngôn ngữ này ở lần chạy đầu.
   ${If} $LANGUAGE == ${LANG_ENGLISH}
@@ -81,6 +82,7 @@ SectionEnd
 Section "Uninstall"
   !insertmacro CloseApp
   Delete "$INSTDIR\daukey.exe"
+  Delete "$INSTDIR\GIAY-PHEP.txt"
   Delete "$INSTDIR\installed"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

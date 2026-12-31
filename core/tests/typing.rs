@@ -24,6 +24,11 @@ fn ty(opt: Options, keys: &str) -> String {
     feed(&mut e, &mut o, keys);
     o.into_iter().collect()
 }
+fn play(e: &mut Engine, keys: &str) -> String {
+    let mut o = vec![];
+    feed(e, &mut o, keys);
+    o.into_iter().collect()
+}
 fn telex(k: &str) -> String { ty(Options::default(), k) }
 
 #[test]
@@ -57,6 +62,54 @@ fn macros() {
     assert_eq!(telex("vn \u{8} a"), "vn a");
     let off = Options { vietnamese: false, ..Default::default() };
     assert_eq!(ty(off, "vn tieengs "), "Việt Nam tieengs ");
+}
+/// Hoàn tác gõ tắt rồi sửa chữ viết tắt: bung lại như thường.
+#[test]
+fn edit_undone_macro() {
+    let run = |keys: &str| {
+        let mut e = Engine::new(Options::default());
+        e.table = MacroTable::parse("bbh=bún bò Huế\nbbm=bún bò Mỹ\nđc=được");
+        play(&mut e, keys)
+    };
+    assert_eq!(run("bbm \u{8}"), "bbm");
+    assert_eq!(run("bbm \u{8} a"), "bbm a");
+    assert_eq!(run("bbm \u{8}\u{8}h a"), "bún bò Huế a");
+    assert_eq!(run("bbm \u{8}\u{8}h \u{8}\u{8}m "), "bún bò Mỹ ");
+    assert_eq!(run("bbm \u{8}\u{8}\u{8}\u{8}tieengs "), "tiếng ");
+    assert_eq!(run("ddc \u{8}\u{8}i "), "đi ");
+}
+#[test]
+fn evkey_macro_file() {
+    let t = MacroTable::parse("gg||Google\nweb||https://a.vn/?x=1\nor=a||b\n||=hai gạch\nvn:Việt Nam\nx||\n");
+    let get = |k| t.expand(k, true);
+    assert_eq!(get("gg").as_deref(), Some("Google"));
+    assert_eq!(get("web").as_deref(), Some("https://a.vn/?x=1"));
+    assert_eq!(get("or").as_deref(), Some("a||b"));
+    assert_eq!(get("vn").as_deref(), Some("Việt Nam"));
+    assert_eq!(get("x"), None);
+    assert_eq!(MacroTable::parse(&t.text()).items, t.items);
+    assert!(!MacroTable::default().set("a||b", "c"));
+}
+#[test]
+fn english_words() {
+    let run = |opt: Options, keys: &str| {
+        let mut e = Engine::new(opt);
+        e.english = include_str!("../../win/src/en.txt");
+        play(&mut e, keys)
+    };
+    let list: Vec<&str> = include_str!("../../win/src/en.txt").lines().collect();
+    assert!(list.windows(2).all(|w| w[0] < w[1]) && list.len() > 3000);
+    for w in &list {
+        // Từ nào ra đúng âm tiết tiếng Việt với tùy chọn mặc định thì không bị đổi.
+        let got = run(Options::default(), &format!("{w} "));
+        assert!(got.trim() == *w || is_syllable(got.trim()), "{w} -> {got}");
+    }
+    for w in ["different", "Office", "MESSAGE", "possible", "current", "reference", "express", "tomorrow", "refer", "virus"] {
+        assert_eq!(run(Options::default(), &format!("{w}, ")), format!("{w}, "));
+    }
+    // Cách gõ quen tay và từ tiếng Việt giữ như cũ.
+    assert_eq!(run(Options::default(), "off tesst xooong cars see hiss "), "of test xoong cá sê his ");
+    assert_eq!(run(Options { english: false, ..Default::default() }, "office "), "ofice ");
 }
 #[test]
 fn hotkeys_are_unique() {
