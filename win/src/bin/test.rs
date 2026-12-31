@@ -3,6 +3,7 @@
 //!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
 //!   daukey-test go "phím" "kết quả"         gõ một chuỗi bất kỳ vào ô chữ của công cụ
 //!   daukey-test vung-chon F9 "chữ" "kết quả"  chọn hết rồi nhấn Ctrl+Shift+F9
+//!   daukey-test dinh-dang F9    chuyển mã vùng chọn có định dạng trong ô RichEdit
 //!   daukey-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
 //!   daukey-test excel [ms]      gõ từng ô Excel, bắt đầu từ một cột trống
 #[path = "../api.rs"] mod api;
@@ -194,6 +195,41 @@ fn main() {
             pump(1800);
             check(&read_edit(), &a[4]);
             check(&clipboard(), "clipboard cu");
+        }
+        "dinh-dang" => {
+            unsafe {
+                LoadLibraryW(w("riched20.dll").as_ptr());
+                own_window(false);
+                let top = GetForegroundWindow();
+                EDIT = CreateWindowExW(0, w("RichEdit20W").as_ptr(), w("").as_ptr(), 0x5080_0004, 5, 40, 770, 90, top, 0, 0, 0);
+// EM_SETTEXTEX nhận RTF dạng byte.
+                let rtf = c"{\\rtf1\\ansi{\\fonttbl{\\f0 VNI-Times;}}\\f0 Vie\\'e4t {\\i Nam \\'f1e\\'efp}}";
+                SendMessageW(EDIT, 0x461, &[0u32; 2] as *const _ as usize, rtf.as_ptr() as isize);
+                SetFocus(EDIT);
+                SendMessageW(EDIT, 0xB1, 0, -1);
+            }
+            pump(200);
+            let mut v = vec![key_input(0x11, 0, 0, 0), key_input(0x10, 0, 0, 0)];
+            tap(&mut v, 0x78, 0);
+            v.extend([key_input(0x10, 0, 2, 0), key_input(0x11, 0, 2, 0)]);
+            for i in v { send(&[i]); }
+            pump(1800);
+            check(read_edit().trim_end(), "Việt Nam đẹp");
+            // Chữ đậm và phông mới phải còn khi sao chép ra lại.
+            let rtf = unsafe {
+                SendMessageW(EDIT, 0xB1, 0, -1);
+                SendMessageW(EDIT, 0x301, 0, 0);
+                OpenClipboard(0);
+                let h = GetClipboardData(RegisterClipboardFormatW(w("Rich Text Format").as_ptr()));
+                let p = if h != 0 { GlobalLock(h) as *const u8 } else { core::ptr::null() };
+                let s = if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p as _).to_string_lossy().into_owned() };
+                CloseClipboard();
+                s
+            };
+            let part = rtf.split("Vi\\u7879?t ").nth(1).unwrap_or("");
+            check(if part.starts_with("\\i") { "Nam nghiêng" } else { &rtf }, "Nam nghiêng");
+            let font = rtf.split("{\\f0").nth(1).and_then(|x| x.split(';').next()).unwrap_or("");
+            check(font.trim_start_matches(|c| c != ' '), " Times New Roman");
         }
         _ => {
             println!("Bấm vào ứng dụng cần thử trong 5 giây. Dùng tài liệu trống.");

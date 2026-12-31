@@ -1,5 +1,5 @@
 //! Cấu hình dạng văn bản, nằm cạnh tệp chạy (portable) hoặc trong %APPDATA%\DauKey.
-use daukey_core::{hotkeys::{Hotkey, Hotkeys}, Charset, Keymap, MacroTable, Method, Options};
+use daukey_core::{lists, hotkeys::{Hotkey, Hotkeys}, Charset, Keymap, MacroTable, Method, Options};
 use crate::rt;
 use alloc::{format, string::{String, ToString}, vec::Vec};
 
@@ -32,8 +32,9 @@ pub type Keys = Hotkeys<N_ACT>;
 #[repr(usize)]
 pub enum F { Viet, Modern, Spell, Restore, Free, Loose, Brackets, Keep, AutoCap, DoubleSpace,
     Macros, MacrosAlways, MacrosCase, Shorthand, QuickStart, QuickEnd, AutoSac, QuickDouble,
-    PerApp, Clip, ShowPanel, Beep, English, StripConv }
-pub const FLAGS: [(&str, &str, &str, bool); 24] = [
+    PerApp, Clip, ShowPanel, Beep, English, StripConv,
+    FixTone, Chat, Symbols, BeepBad, Admin }
+pub const FLAGS: [(&str, &str, &str, bool); 29] = [
     ("tieng_viet", "Gõ tiếng Việt", "Type Vietnamese", true),
     ("dau_kieu_moi", "Đặt dấu kiểu mới (hoà, thuý)", "Modern tone placement (hoà, thuý)", false),
     ("kiem_tra_chinh_ta", "Kiểm tra chính tả khi bỏ dấu", "Check spelling while typing", true),
@@ -58,7 +59,50 @@ pub const FLAGS: [(&str, &str, &str, bool); 24] = [
     ("tieng_bip", "Phát âm báo khi đổi Anh/Việt", "Beep when switching V/E", false),
     ("english", "English interface", "English interface", false),
     ("chuyen_bo_dau", "Bỏ dấu", "Strip marks", false),
+    ("sua_hoi_nga", "Sửa hỏi, ngã khi chắc chắn (nhửng = những)", "Fix certain hỏi/ngã mistakes (nhửng = những)", false),
+    ("viet_tat_chat", "Viết tắt nhắn tin có sẵn (dc = được, ntn...)", "Built-in chat shorthand (dc = được, ntn...)", false),
+    ("ky_hieu", "Ký hiệu có sẵn (\\alpha = α, \\leq = ≤...)", "Built-in symbols (\\alpha = α, \\leq = ≤...)", false),
+    ("bao_sai", "Phát tiếng bíp khi từ có dấu sai chính tả", "Beep on misspelt words", false),
+    ("quyen_admin", "Luôn chạy với quyền quản trị (Windows sẽ hỏi mỗi lần mở)", "Always run as administrator (Windows asks each time)", false),
 ];
+
+/// Cấu hình riêng của một ứng dụng. 0 luôn là "theo chung".
+#[derive(Clone, Default, PartialEq)]
+pub struct Rule {
+    pub exe: String,
+    /// Chỉ số trong các bảng MODES, Method::LIST (+1), Charset::ALL (+1), SENDS.
+    pub v: [usize; N_COL],
+}
+pub const MODES: [(&str, &str, &str); 4] = [("", "Theo chung", "Default"), ("viet", "Mở ra là tiếng Việt", "Start in Vietnamese"),
+    ("anh", "Mở ra là tiếng Anh", "Start in English"), ("tat", "Không can thiệp (loại trừ)", "Leave alone (exclude)")];
+pub const SENDS: [(&str, &str, &str); 4] = [("", "Theo chung", "Default"), ("thang", "Gửi thẳng", "Direct"),
+    ("goi_y", "Hủy gợi ý tự điền trước", "Cancel autofill first"), ("clipboard", "Qua clipboard", "Through the clipboard")];
+/// Số cột của cấu hình riêng.
+pub const N_COL: usize = 4;
+pub const OFF: usize = 3;
+pub const SUGGEST_FIX: usize = 2;
+impl Rule {
+    /// Khóa của từng lựa chọn, theo cột.
+    fn key(col: usize, i: usize) -> &'static str {
+        match (col, i) { (_, 0) => "", (0, i) => MODES[i].0, (1, i) => Method::LIST[i - 1].1, (2, i) => Charset::ALL[i - 1].1, (_, i) => SENDS[i].0 }
+    }
+    pub fn count(col: usize) -> usize { [MODES.len(), Method::LIST.len() + 1, Charset::ALL.len() + 1, SENDS.len()][col] }
+    pub fn label(col: usize, i: usize, en: bool) -> &'static str {
+        let two = |x: (&str, &'static str, &'static str)| if en { x.2 } else { x.1 };
+        match (col, i) { (0, i) => two(MODES[i]), (3, i) => two(SENDS[i]), (_, 0) => two(MODES[0]), (1, i) => Method::LIST[i - 1].2, (_, i) => Charset::ALL[i - 1].2 }
+    }
+    fn parse(t: &str) -> Option<Self> {
+        let mut p = t.split(',').map(str::trim);
+        let exe = p.next().filter(|e| !e.is_empty())?.to_lowercase();
+        let mut v = [0; 4];
+        for (col, x) in v.iter_mut().enumerate() {
+            let k = p.next().unwrap_or("");
+            *x = (0..Self::count(col)).find(|&i| Self::key(col, i) == k).unwrap_or(0);
+        }
+        Some(Rule { exe, v })
+    }
+    fn text(&self) -> String { (0..4).fold(self.exe.clone(), |s, c| s + "," + Self::key(c, self.v[c])) }
+}
 
 pub struct Config {
     pub keys: Keys,
@@ -66,10 +110,9 @@ pub struct Config {
     pub method: Method,
     pub charset: Charset,
     pub custom: Keymap,
-    /// Ứng dụng có gợi ý tự điền: hủy gợi ý trước khi xóa.
-    pub suggest: Vec<String>,
-    /// Ứng dụng không gõ tiếng Việt.
-    pub exclude: Vec<String>,
+    pub apps: Vec<Rule>,
+    /// Tệp gõ tắt đang dùng: tên trong thư mục cấu hình, hoặc đường dẫn đầy đủ.
+    pub macro_file: String,
     pub keep: Vec<String>,
     /// Công cụ chuyển mã: nguồn (0 = tự nhận biết), đích, kiểu chữ.
     pub conv: [usize; 3],
@@ -79,6 +122,8 @@ pub struct Config {
 
 const SUGGEST: &str = "excel.exe chrome.exe msedge.exe brave.exe firefox.exe opera.exe vivaldi.exe coccoc.exe";
 const MACROS: &str = "; Mỗi dòng: viết tắt=nội dung\r\nvn=Việt Nam\r\nko=không\r\ndc=được\r\n";
+/// Ngăn cách phần cài đặt và bảng gõ tắt trong tệp sao lưu.
+const BACKUP: &str = "[bang_go_tat]";
 const KEEP: &str = include_str!("keep.txt");
 
 fn dir() -> String {
@@ -116,8 +161,18 @@ impl Config {
             method: get("kieu_go").and_then(|v| Method::LIST.iter().find(|m| m.1 == v).map(|m| m.0)).unwrap_or(Method::Telex),
             charset: get("bang_ma").and_then(|v| Charset::ALL.iter().find(|m| m.1 == v).map(|m| m.0)).unwrap_or(Charset::Unicode),
             custom: get("kieu_rieng").map(|v| Keymap::parse(&v)).unwrap_or_else(|| Method::Telex.keymap()),
-            suggest: list("ung_dung_goi_y", SUGGEST),
-            exclude: list("ung_dung_loai_tru", ""),
+            apps: match get("ung_dung") {
+                Some(t) => t.split('|').filter_map(Rule::parse).collect(),
+                // Cấu hình của bản cũ, hoặc chưa có cấu hình.
+                None => {
+                    let mut v: Vec<Rule> = list("ung_dung_goi_y", SUGGEST).into_iter().map(|exe| Rule { exe, v: [0, 0, 0, SUGGEST_FIX] }).collect();
+                    for exe in list("ung_dung_loai_tru", "") {
+                        match v.iter_mut().find(|r| r.exe == exe) { Some(r) => r.v[0] = OFF, None => v.push(Rule { exe, v: [OFF, 0, 0, 0] }) }
+                    }
+                    v
+                }
+            },
+            macro_file: get("tep_go_tat").filter(|f| !f.is_empty()).unwrap_or("gotat.txt".into()),
             keep: sorted(list("tu_giu_nguyen", KEEP)),
             conv: [num("chuyen_tu", 0, Charset::ALL.len() + 1), num("chuyen_sang", 0, Charset::ALL.len()), num("chuyen_chu", 0, 5)],
             first_run, dir,
@@ -127,11 +182,21 @@ impl Config {
     pub fn set(&mut self, f: F, v: bool) { self.flags[f as usize] = v; }
     pub fn set_keep(&mut self, t: &str) { self.keep = sorted(words(t)); }
 
-    pub fn options(&self) -> Options {
+    pub fn rule(&self, exe: &str) -> Rule { self.apps.iter().find(|r| r.exe == exe).cloned().unwrap_or_default() }
+    /// Đổi cấu hình riêng; quy tắc "theo chung" hoàn toàn thì bỏ đi.
+    pub fn set_rule(&mut self, r: Rule) {
+        self.apps.retain(|x| x.exe != r.exe);
+        if r.v != [0; 4] && !r.exe.is_empty() { self.apps.push(r); }
+        self.apps.sort_by(|a, b| a.exe.cmp(&b.exe));
+    }
+
+    /// Tùy chọn cho lõi, có tính cấu hình riêng của ứng dụng.
+    pub fn options(&self, r: &Rule) -> Options {
         let f = |x| self.on(x);
+        let method = r.v[1].checked_sub(1).map_or(self.method, |i| Method::LIST[i].0);
         Options {
-            keymap: if self.method == Method::Custom { self.custom.clone() } else { self.method.keymap() },
-            charset: self.charset, vietnamese: f(F::Viet), modern_tone: f(F::Modern), spell: f(F::Spell), restore_invalid: f(F::Restore),
+            keymap: if method == Method::Custom { self.custom.clone() } else { method.keymap() },
+            charset: r.v[2].checked_sub(1).map_or(self.charset, |i| Charset::ALL[i].0), vietnamese: f(F::Viet), fix_tone: f(F::FixTone), modern_tone: f(F::Modern), spell: f(F::Spell), restore_invalid: f(F::Restore),
             free_marking: f(F::Free), loose_initials: f(F::Loose), brackets: f(F::Brackets), macros: f(F::Macros),
             macros_always: f(F::MacrosAlways), macros_case: f(F::MacrosCase), quick_consonants: f(F::QuickDouble), quick_start: f(F::QuickStart),
             quick_end: f(F::QuickEnd), auto_sac: f(F::AutoSac), shorthand: f(F::Shorthand), auto_cap: f(F::AutoCap),
@@ -141,6 +206,17 @@ impl Config {
 
     pub fn save(&self) {
         rt::mkdir(&self.dir);
+        rt::write(&format!("{}\\daukey.ini", self.dir), self.text().as_bytes());
+    }
+    /// Khôi phục từ tệp sao lưu. None: không phải tệp sao lưu của Dấu Key.
+    pub fn restore(t: &str) -> Option<(Self, MacroTable)> {
+        let (ini, macros) = t.split_once(BACKUP)?;
+        let mut c = Self::parse(Some(ini.into()), dir());
+        c.macro_file = "gotat.txt".into();
+        Some((c, MacroTable::parse(macros)))
+    }
+    pub fn backup(&self, t: &MacroTable) -> String { self.text() + BACKUP + "\r\n" + &t.text() }
+    fn text(&self) -> String {
         let mut t = String::new();
         let mut put = |k: &str, v: &str| t += &format!("{k}={v}\r\n");
         put("kieu_go", Method::LIST.iter().find(|m| m.0 == self.method).map_or("telex", |m| m.1));
@@ -149,13 +225,19 @@ impl Config {
         for (i, a) in ACTIONS.iter().enumerate() { put(a.0, &self.keys.get(i).map(|h| h.to_string()).unwrap_or_default()); }
         for (k, v) in ["chuyen_tu", "chuyen_sang", "chuyen_chu"].iter().zip(self.conv) { put(k, &v.to_string()); }
         put("kieu_rieng", &self.custom.text());
-        put("ung_dung_goi_y", &self.suggest.join(" "));
-        put("ung_dung_loai_tru", &self.exclude.join(" "));
+        put("ung_dung", &self.apps.iter().map(Rule::text).collect::<Vec<_>>().join("|"));
+        put("tep_go_tat", &self.macro_file);
         put("tu_giu_nguyen", &self.keep.join(" "));
-        rt::write(&format!("{}\\daukey.ini", self.dir), t.as_bytes());
+        t
     }
 
-    fn macro_path(&self) -> String { format!("{}\\gotat.txt", self.dir) }
+    pub fn extra(&self) -> MacroTable {
+        let mut t = MacroTable::default();
+        for (f, l) in [(F::Chat, lists::CHAT), (F::Symbols, lists::SYMBOLS)] { if self.on(f) { t.merge(MacroTable::parse(l)); } }
+        t
+    }
+
+    fn macro_path(&self) -> String { if self.macro_file.contains('\\') { self.macro_file.clone() } else { format!("{}\\{}", self.dir, self.macro_file) } }
     pub fn macros(&self) -> MacroTable {
         let p = self.macro_path();
         if !rt::exists(&p) { rt::mkdir(&self.dir); rt::write(&p, MACROS.as_bytes()); }

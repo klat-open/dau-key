@@ -1,40 +1,50 @@
 //! Clipboard và các thao tác trên vùng chữ đang chọn.
 use crate::{api::*, app, config::F, TAG};
-use daukey_core::{charset::{convert, Case}, Action, Charset, Engine};
+use daukey_core::{charset::{byte_char, char_byte, convert, Case}, rtf::convert_rtf, Action, Charset, Engine};
 use alloc::{string::String, vec::Vec};
 
-pub fn get() -> Option<String> {
+/// Nội dung clipboard: chữ và, nếu có, bản có định dạng.
+#[derive(Clone, Default)]
+pub struct Data { pub text: String, pub rtf: Option<String> }
+
+fn rtf_format() -> u32 { unsafe { RegisterClipboardFormatW(w("Rich Text Format").as_ptr()) } }
+pub fn get() -> Option<Data> {
     unsafe {
         if IsClipboardFormatAvailable(13) == 0 || OpenClipboard(0) == 0 { return None; }
-        let h = GetClipboardData(13);
-        let mut out = None;
-        if h != 0 {
-            let p = GlobalLock(h);
-            if !p.is_null() {
-                let max = GlobalSize(h) / 2;
-                let mut n = 0;
-                while n < max && *p.add(n) != 0 { n += 1; }
-                out = Some(String::from_utf16_lossy(core::slice::from_raw_parts(p, n)));
-                GlobalUnlock(h);
-            }
-        }
+        let bytes = |f: u32| {
+            let h = GetClipboardData(f);
+            let p = if h != 0 { GlobalLock(h) as *const u8 } else { core::ptr::null() };
+            if p.is_null() { return None; }
+            let v = core::slice::from_raw_parts(p, GlobalSize(h)).to_vec();
+            GlobalUnlock(h);
+            Some(v)
+        };
+        let out = bytes(13).map(|v| Data {
+            text: from_w(&v.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+            // RTF là ASCII; byte lạ được giữ như ký tự Windows-1252.
+            rtf: bytes(rtf_format()).map(|v| v.iter().take_while(|&&b| b != 0).map(|&b| byte_char(b)).collect()),
+        });
         CloseClipboard();
         out
     }
 }
-pub fn set(s: &str) -> bool {
-    let t = w(s);
+pub fn set_text(s: &str) -> bool { set(&Data { text: s.into(), rtf: None }) }
+pub fn set(d: &Data) -> bool {
+    let text: Vec<u8> = w(&d.text).iter().flat_map(|u| u.to_le_bytes()).collect();
+    let rtf = d.rtf.as_ref().map(|r| r.chars().map(|c| char_byte(c).unwrap_or(b'?')).chain(Some(0)).collect::<Vec<u8>>());
     unsafe {
         if OpenClipboard(app(|a| a.hwnd).unwrap_or(0)) == 0 { return false; }
         EmptyClipboard();
-        let h = GlobalAlloc(2, t.len() * 2);
-        let p = GlobalLock(h) as *mut u16;
-        let ok = !p.is_null();
-        if ok {
-            core::ptr::copy_nonoverlapping(t.as_ptr(), p, t.len());
+        let put = |f: u32, v: &[u8]| {
+            let h = GlobalAlloc(2, v.len());
+            let p = GlobalLock(h) as *mut u8;
+            if p.is_null() { return false; }
+            core::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
             GlobalUnlock(h);
-            SetClipboardData(13, h);
-        }
+            SetClipboardData(f, h) != 0
+        };
+        let ok = put(13, &text);
+        if let Some(r) = rtf { put(rtf_format(), &r); }
         CloseClipboard();
         ok
     }
@@ -44,7 +54,7 @@ pub fn busy() -> bool { unsafe { IsClipboardFormatAvailable(13) == 0 && CountCli
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind { Convert, Upper, Lower, Strip, Retype }
-pub struct Job { kind: Kind, seq: u32, tries: u32, old: Option<String> }
+pub struct Job { kind: Kind, seq: u32, tries: u32, old: Option<Data> }
 const POLL: usize = 2;
 pub const RESTORE: usize = 3;
 
@@ -73,21 +83,23 @@ pub fn start(kind: Kind) {
         unsafe { SetTimer(h, POLL, 40, 0); }
     }
 }
-fn change(kind: Kind, t: &str) -> String {
+fn change(kind: Kind, d: &Data) -> Data {
     let u = Charset::Unicode;
+    let both = |case, strip| Data { text: convert(&d.text, Some(u), u, case, strip), rtf: d.rtf.as_ref().and_then(|r| convert_rtf(r, Some(u), u, case, strip)) };
     match kind {
-        Kind::Upper => convert(t, Some(u), u, Case::Upper, false),
-        Kind::Lower => convert(t, Some(u), u, Case::Lower, false),
-        Kind::Strip => convert(t, Some(u), u, Case::Keep, true),
-        Kind::Retype => app(|a| retype(t, a.cfg.options())).unwrap_or_default(),
-        Kind::Convert => app(|a| tool(t, a.cfg.conv, a.cfg.on(F::StripConv))).unwrap_or_default(),
+        Kind::Upper => both(Case::Upper, false),
+        Kind::Lower => both(Case::Lower, false),
+        Kind::Strip => both(Case::Keep, true),
+        Kind::Retype => Data { text: app(|a| retype(&d.text, a.eng.opt.clone())).unwrap_or_default(), rtf: None },
+        Kind::Convert => app(|a| tool(d, a.cfg.conv, a.cfg.on(F::StripConv))).unwrap_or_default(),
     }
 }
-/// Chuyển mã theo lựa chọn trong công cụ chuyển mã.
-pub fn tool(t: &str, c: [usize; 3], strip: bool) -> String {
+/// Chuyển mã theo lựa chọn trong công cụ chuyển mã, giữ định dạng nếu có.
+pub fn tool(d: &Data, c: [usize; 3], strip: bool) -> Data {
     let case = [Case::Keep, Case::Upper, Case::Lower, Case::Title, Case::Sentence][c[2]];
     let from = c[0].checked_sub(1).map(|i| Charset::ALL[i].0);
-    convert(t, from, Charset::ALL[c[1]].0, case, strip)
+    let to = Charset::ALL[c[1]].0;
+    Data { text: convert(&d.text, from, to, case, strip), rtf: d.rtf.as_ref().and_then(|r| convert_rtf(r, from, to, case, strip)) }
 }
 /// Chữ gõ nhầm khi đang ở chế độ tiếng Anh: gõ lại từng phím qua lõi.
 fn retype(t: &str, mut o: daukey_core::Options) -> String {
@@ -120,7 +132,7 @@ pub fn timer(hwnd: H, id: usize) {
     if !copied && !late { return; }
     unsafe { KillTimer(hwnd, POLL); }
     let old = app(|a| a.job.take()).flatten().and_then(|j| j.old);
-    let Some(t) = get().filter(|t| !t.is_empty()) else { unsafe { MessageBeep(0x30); } return };
+    let Some(t) = get().filter(|t| !t.text.is_empty()) else { unsafe { MessageBeep(0x30); } return };
     if copied {
         set(&change(kind, &t));
         ctrl(0x56);

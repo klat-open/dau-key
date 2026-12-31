@@ -1,5 +1,5 @@
 //! Bảng điều khiển: mọi tùy chọn trong một cửa sổ, đổi là lưu và có tác dụng ngay.
-use crate::{act_page, api::*, app, autostart, clip, config::{words, Config, ACTIONS, F, FLAGS}, exe_of, restart_as_admin, rivals, rt, set_autostart};
+use crate::{act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL}, exe_of, restart_as_admin, rivals, rt, set_autostart};
 use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTable, Method, FUNCS};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
@@ -31,11 +31,14 @@ const DEL: i32 = 34;
 const IMPORT: i32 = 35;
 const EXPORT: i32 = 36;
 const TRY: i32 = 37;
+const MACRO_FILE: i32 = 38;
+const MACRO_NAME: i32 = 39;
 const APPS: i32 = 40;
-const EXCLUDE: i32 = 41;
-const SUGGEST: i32 = 42;
-const ADD_EX: i32 = 43;
-const ADD_SU: i32 = 44;
+const RULES: i32 = 41;
+const RULE_SAVE: i32 = 42;
+const RULE_DEL: i32 = 43;
+/// Bốn ô chọn của cấu hình riêng: chế độ, kiểu gõ, bảng mã, cách gửi.
+const RULE: i32 = 44;
 const FROM: i32 = 50;
 const TO: i32 = 51;
 const CASE: i32 = 52;
@@ -51,6 +54,8 @@ const ADMIN: i32 = 71;
 const RIVALS: i32 = 72;
 const FOLDER: i32 = 73;
 const RESET: i32 = 74;
+const BACKUP: i32 = 75;
+const RESTORE: i32 = 76;
 const CLOSE: i32 = 2;
 const QUIT: i32 = 80;
 const WM_REFRESH: u32 = 0x8010;
@@ -141,12 +146,13 @@ fn build() {
         combo(0, CHARSET, [395, 48, 225, 300]);
         for c in Charset::ALL { add(CHARSET, c.2); }
         for (i, f) in [F::Viet, F::Spell, F::Restore, F::Modern, F::Free].into_iter().enumerate() { flag(0, f, 20, 92 + 28 * i as i32, 295); }
-        for (i, f) in [F::Brackets, F::AutoCap, F::DoubleSpace, F::Loose].into_iter().enumerate() { flag(0, f, 325, 92 + 28 * i as i32, 300); }
+        for (i, f) in [F::Brackets, F::AutoCap, F::DoubleSpace, F::Loose, F::FixTone].into_iter().enumerate() { flag(0, f, 325, 92 + 28 * i as i32, 300); }
         flag(0, F::Keep, 20, 246, 600);
         area(0, KEEP, [20, 272, 600, 150]);
 
         // Gõ tắt
-        for (i, f) in [F::Macros, F::MacrosAlways, F::MacrosCase].into_iter().enumerate() { flag(1, f, 20, 48 + 24 * i as i32, 400); }
+        for (i, f) in [F::Macros, F::MacrosAlways, F::MacrosCase].into_iter().enumerate() { flag(1, f, 20, 48 + 24 * i as i32, 280); }
+        for (i, f) in [F::Chat, F::Symbols].into_iter().enumerate() { flag(1, f, 310, 48 + 24 * i as i32, 315); }
         label(1, t("Viết tắt", "Short"), [20, 128, 100, 18]);
         label(1, t("Nội dung (\\n là xuống dòng)", "Expands to (\\n = new line)"), [130, 128, 300, 18]);
         edit(1, SHORT, [20, 146, 100, 24]);
@@ -157,6 +163,8 @@ fn build() {
         button(1, t("Xóa", "Delete"), DEL, [520, 180, 100, 26]);
         button(1, t("Nhập tệp...", "Import..."), IMPORT, [520, 226, 100, 26]);
         button(1, t("Xuất tệp...", "Export..."), EXPORT, [520, 256, 100, 26]);
+        button(1, t("Đổi tệp...", "Other file..."), MACRO_FILE, [520, 302, 100, 26]);
+        make(1, "STATIC", "", 0x4000, 0, MACRO_NAME, [520, 334, 105, 18]);
 
         // Tốc ký
         flag(2, F::Shorthand, 20, 48, 600);
@@ -187,15 +195,22 @@ fn build() {
             "Click a button, then press the new keys. Delete: clear. Esc: cancel. Two functions cannot share a hotkey."), [20, 388, 600, 34]);
 
         // Ứng dụng
-        for (i, f) in [F::PerApp, F::Clip].into_iter().enumerate() { flag(4, f, 20, 48 + 26 * i as i32, 600); }
-        label(4, t("Ứng dụng đang chạy", "Running applications"), [20, 112, 150, 18]);
-        combo(4, APPS, [170, 108, 220, 300]);
-        button(4, t("Loại trừ", "Exclude"), ADD_EX, [400, 107, 100, 26]);
-        button(4, t("Hủy gợi ý", "Autofill fix"), ADD_SU, [510, 107, 110, 26]);
-        label(4, t("Không gõ tiếng Việt trong các ứng dụng này:", "Do not type Vietnamese in these applications:"), [20, 148, 600, 18]);
-        area(4, EXCLUDE, [20, 168, 600, 96]);
-        label(4, t("Ứng dụng có tự điền (Excel, trình duyệt): hủy gợi ý trước khi bỏ dấu", "Applications with autofill (Excel, browsers): cancel the suggestion first"), [20, 278, 600, 18]);
-        area(4, SUGGEST, [20, 298, 600, 124]);
+        for (i, f) in [F::PerApp, F::Clip].into_iter().enumerate() { flag(4, f, 20, 48 + 24 * i as i32, 600); }
+        label(4, t("Cấu hình riêng", "Per-application settings"), [20, 106, 300, 18]);
+        make(4, "LISTBOX", "", 0x21_0181, 0x200, RULES, [20, 126, 320, 298]);
+        SendMessageW(GetDlgItem(d, RULES), 0x192, 1, &72i32 as *const i32 as isize);
+        label(4, t("Ứng dụng (chọn hoặc nhập tên .exe)", "Application (pick or type the .exe)"), [360, 106, 260, 18]);
+        make(4, "COMBOBOX", "", 0x21_0042, 0, APPS, [360, 126, 260, 300]);
+        let en = app(|a| a.cfg.on(F::English)).unwrap_or(false);
+        for (c, s) in [t("Anh/Việt", "V/E mode"), t("Kiểu gõ", "Input method"), t("Bảng mã", "Charset"), t("Cách gửi chữ", "How to send text")].iter().enumerate() {
+            let y = 160 + 50 * c as i32;
+            label(4, s, [360, y, 260, 18]);
+            combo(4, RULE + c as i32, [360, y + 19, 260, 300]);
+            for i in 0..Rule::count(c) { add(RULE + c as i32, Rule::label(c, i, en)); }
+            SendMessageW(GetDlgItem(d, RULE + c as i32), 0x14E, 0, 0);
+        }
+        button(4, t("Lưu", "Save"), RULE_SAVE, [360, 372, 125, 28]);
+        button(4, t("Xóa", "Delete"), RULE_DEL, [495, 372, 125, 28]);
 
         // Chuyển mã
         label(5, t("Nguồn", "From"), [20, 52, 62, 18]);
@@ -211,7 +226,7 @@ fn build() {
         area(5, SRC, [20, 114, 600, 130]);
         button(5, t("Chuyển chữ ở trên", "Convert text above"), CONV, [20, 252, 150, 26]);
         button(5, t("Chuyển clipboard", "Convert clipboard"), CONV_CLIP, [180, 252, 150, 26]);
-        button(5, t("Chuyển tệp .txt...", "Convert .txt file..."), CONV_FILE, [340, 252, 150, 26]);
+        button(5, t("Chuyển tệp...", "Convert file..."), CONV_FILE, [340, 252, 150, 26]);
         area(5, DST, [20, 286, 600, 136]);
 
         // Kiểu gõ riêng
@@ -226,14 +241,14 @@ fn build() {
 
         // Hệ thống
         check(7, t("Khởi động cùng Windows", "Start with Windows"), AUTO, [20, 50, 500, 20]);
-        for (i, f) in [F::ShowPanel, F::Beep, F::English].into_iter().enumerate() { flag(7, f, 20, 78 + 28 * i as i32, 500); }
-        button(7, t("Chạy lại với quyền quản trị", "Restart as administrator"), ADMIN, [20, 180, 230, 28]);
-        label(7, t("Cần khi gõ trong ứng dụng chạy bằng quyền Admin.", "Needed to type in applications that run as administrator."), [262, 186, 360, 18]);
-        button(7, t("Kiểm tra bộ gõ khác", "Check other input methods"), RIVALS, [20, 216, 230, 28]);
-        button(7, t("Mở thư mục cấu hình", "Open settings folder"), FOLDER, [20, 252, 230, 28]);
-        label(7, t("Chép daukey.ini và gotat.txt để sao lưu.", "Copy daukey.ini and gotat.txt to back up."), [262, 258, 360, 18]);
-        button(7, t("Đặt lại mặc định", "Reset to defaults"), RESET, [20, 288, 230, 28]);
-        label(7, "Dấu Key 0.1.0  •  MIT License", [20, 400, 400, 18]);
+        for (i, f) in [F::ShowPanel, F::Admin, F::Beep, F::BeepBad, F::English].into_iter().enumerate() { flag(7, f, 20, 74 + 24 * i as i32, 500); }
+        for (i, (s, id)) in [(t("Chạy lại với quyền quản trị", "Restart as administrator"), ADMIN), (t("Kiểm tra bộ gõ khác", "Check other input methods"), RIVALS),
+            (t("Mở thư mục cấu hình", "Open settings folder"), FOLDER), (t("Sao lưu mọi cài đặt...", "Back up everything..."), BACKUP),
+            (t("Khôi phục từ tệp sao lưu...", "Restore from backup..."), RESTORE), (t("Đặt lại mặc định", "Reset to defaults"), RESET)].into_iter().enumerate() {
+            button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
+        }
+        label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 336, 600, 18]);
+        label(7, "Dấu Key 0.2.0  •  MIT License", [20, 400, 400, 18]);
 
         button(99, t("Thoát Dấu Key", "Exit Dấu Key"), QUIT, [20, 442, 120, 28]);
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
@@ -253,7 +268,7 @@ fn running() {
         if IsWindowVisible(h) != 0 && GetWindowTextLengthW(h) > 0 {
             let v = &mut *(l as *mut Vec<String>);
             let e = exe_of(h);
-            if !e.is_empty() && !e.contains(' ') && e != "daukey.exe" && !v.contains(&e) { v.push(e); }
+            if !e.is_empty() && e != "daukey.exe" && !v.contains(&e) { v.push(e); }
         }
         1
     }
@@ -262,19 +277,18 @@ fn running() {
     v.sort();
     msg(APPS, 0x14B, 0, 0);
     for e in v { msg(APPS, 0x143, 0, w(&e).as_ptr() as isize); }
-    msg(APPS, 0x14E, 0, 0);
 }
 
 fn refresh() {
     if hwnd() == 0 { return; }
-    let Some((flags, m, c, conv, keep, exc, sug, custom, keys, cap)) = app(|a| (a.cfg.flags, a.cfg.method, a.cfg.charset, a.cfg.conv,
-        a.cfg.keep.join(" "), a.cfg.exclude.join(" "), a.cfg.suggest.join(" "), a.cfg.custom.clone(), a.cfg.keys, a.capture)) else { return };
+    let Some((flags, m, c, conv, keep, file, custom, keys, cap)) = app(|a| (a.cfg.flags, a.cfg.method, a.cfg.charset, a.cfg.conv,
+        a.cfg.keep.join(" "), a.cfg.macro_file.rsplit('\\').next().unwrap_or("").to_string(), a.cfg.custom.clone(), a.cfg.keys, a.capture)) else { return };
     ui(|u| u.loading = true);
     for (i, f) in flags.iter().enumerate() { msg(FLAG + i as i32, 0xF1, *f as usize, 0); }
     msg(METHOD, 0x14E, Method::LIST.iter().position(|x| x.0 == m).unwrap_or(0), 0);
     msg(CHARSET, 0x14E, Charset::ALL.iter().position(|x| x.0 == c).unwrap_or(0), 0);
     for (id, v) in [(FROM, conv[0]), (TO, conv[1]), (CASE, conv[2])] { msg(id, 0x14E, v, 0); }
-    for (id, v) in [(KEEP, keep), (EXCLUDE, exc), (SUGGEST, sug)] { if text(id) != v { put(id, &v); } }
+    for (id, v) in [(KEEP, keep), (MACRO_NAME, file)] { if text(id) != v { put(id, &v); } }
     for (i, f) in FUNCS.iter().enumerate() { let v = custom.keys(f.2); if text(KEYS + i as i32) != v { put(KEYS + i as i32, &v); } }
     for i in 0..ACTIONS.len() {
         put(HOTKEY + i as i32, &if cap == Some(i) { t("Nhấn phím mới...", "Press keys...").to_string() }
@@ -282,17 +296,32 @@ fn refresh() {
     }
     msg(AUTO, 0xF1, autostart() as usize, 0);
     fill_macros();
+    fill_rules();
     ui(|u| u.loading = false);
+}
+/// Đổ lại một danh sách, giữ vị trí cuộn.
+fn fill(id: i32, page: usize, rows: &[Vec<u16>]) {
+    let top = msg(id, 0x18E, 0, 0);
+    msg(id, 0x0B, 0, 0);
+    msg(id, 0x184, 0, 0);
+    for r in rows { msg(id, 0x180, 0, r.as_ptr() as isize); }
+    msg(id, 0x197, top as usize, 0);
+    msg(id, 0x0B, 1, 0);
+    unsafe { ShowWindow(item(id), if ui(|u| u.page) == page { 5 } else { 0 }); }
 }
 fn fill_macros() {
     let rows = app(|a| a.eng.table.items.iter().map(|(k, v)| w(&format!("{k}\t{}", v.replace('\n', "\\n")))).collect::<Vec<_>>()).unwrap_or_default();
-    let top = msg(LIST, 0x18E, 0, 0);
-    msg(LIST, 0x0B, 0, 0);
-    msg(LIST, 0x184, 0, 0);
-    for r in &rows { msg(LIST, 0x180, 0, r.as_ptr() as isize); }
-    msg(LIST, 0x197, top as usize, 0);
-    msg(LIST, 0x0B, 1, 0);
-    unsafe { ShowWindow(item(LIST), if ui(|u| u.page) == PAGE_MACROS { 5 } else { 0 }); }
+    fill(LIST, PAGE_MACROS, &rows);
+}
+fn fill_rules() {
+    let rows = app(|a| {
+        let en = a.cfg.on(F::English);
+        a.cfg.apps.iter().map(|r| {
+            let own: Vec<&str> = (0..N_COL).filter(|&c| r.v[c] > 0).map(|c| Rule::label(c, r.v[c], en)).collect();
+            w(&format!("{}\t{}", r.exe, own.join("; ")))
+        }).collect::<Vec<_>>()
+    }).unwrap_or_default();
+    fill(RULES, 4, &rows);
 }
 fn edit_macros(f: impl FnOnce(&mut MacroTable) -> bool) -> bool {
     let ok = app(|a| { let ok = f(&mut a.eng.table); if ok { a.cfg.save_macros(&a.eng.table); } ok }).unwrap_or(false);
@@ -304,7 +333,7 @@ fn edit_macros(f: impl FnOnce(&mut MacroTable) -> bool) -> bool {
 fn pick(save: bool, name: &str) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     for (i, c) in name.encode_utf16().enumerate() { buf[i] = c; }
-    let filter = w("Text (*.txt)\0*.txt\0*.*\0*.*\0");
+    let filter = w("*.txt; *.rtf\0*.txt;*.rtf\0*.*\0*.*\0");
     let ext = w("txt");
     unsafe {
         let mut o: OPENFILENAME = core::mem::zeroed();
@@ -326,11 +355,14 @@ fn convert_file() {
     let wide = bytes.starts_with(&[0xFF, 0xFE]);
     let old = !wide && core::str::from_utf8(&bytes).is_err();
     let input = if old { bytes.iter().map(|&b| charset::byte_char(b)).collect() } else { rt::read(&src).unwrap_or_default() };
-    let out = clip::tool(&input, conv, strip);
-    let base = src.rsplit('\\').next().unwrap_or("").trim_end_matches(".txt").to_string();
-    let Some(dst) = pick(true, &format!("{base}-moi.txt")) else { return };
-    let data: Vec<u8> = if Charset::ALL[conv[1]].0.is_bytes() { out.chars().map(|c| charset::char_byte(c).unwrap_or(b'?')).collect() }
-        else { [0xEF, 0xBB, 0xBF].into_iter().chain(out.bytes()).collect() };
+    let rtf = input.trim_start().starts_with("{\\rtf");
+    let name = src.rsplit('\\').next().unwrap_or("");
+    let base = name.rsplit_once('.').map_or(name, |x| x.0);
+    let d = clip::tool(&clip::Data { text: if rtf { String::new() } else { input.clone() }, rtf: rtf.then_some(input) }, conv, strip);
+    let Some(dst) = pick(true, &format!("{base}-moi.{}", if rtf { "rtf" } else { "txt" })) else { return };
+    let one = |s: &str| s.chars().map(|c| charset::char_byte(c).unwrap_or(b'?')).collect::<Vec<u8>>();
+    let data: Vec<u8> = if let Some(r) = d.rtf { one(&r) } else if Charset::ALL[conv[1]].0.is_bytes() { one(&d.text) }
+        else { [0xEF, 0xBB, 0xBF].into_iter().chain(d.text.bytes()).collect() };
     note(if rt::write(&dst, &data) { t("Đã chuyển xong.", "Done.") } else { t("Không ghi được tệp.", "Cannot write the file.") });
 }
 fn read_keys() -> Keymap {
@@ -380,11 +412,23 @@ fn command(id: i32, code: usize) {
         (METHOD, 1) => { let i = sel(METHOD); change(|c| c.method = Method::LIST[i].0); }
         (CHARSET, 1) => { let i = sel(CHARSET); change(|c| c.charset = Charset::ALL[i].0); }
         (KEEP, 0x200) => { let s = text(KEEP); change(|c| c.set_keep(&s)); }
-        (EXCLUDE, 0x200) => { let s = words(&text(EXCLUDE)); change(|c| c.exclude = s); }
-        (SUGGEST, 0x200) => { let s = words(&text(SUGGEST)); change(|c| c.suggest = s); }
-        (ADD_EX | ADD_SU, 0) => {
-            let e = words(&text(APPS));
-            change(|c| { let l = if id == ADD_EX { &mut c.exclude } else { &mut c.suggest }; for x in e { if !l.contains(&x) { l.push(x); } } });
+        // Tên tệp .exe không phải tiếng Việt: để phím đi thẳng khi con trỏ ở ô này.
+        (APPS, 3) => { app(|a| a.plain = true); }
+        (APPS, 4) => { app(|a| a.plain = false); }
+        (RULES, 1) => {
+            let i = msg(RULES, 0x188, 0, 0);
+            if let Some(Some(r)) = app(|a| a.cfg.apps.get(i as usize).cloned()) {
+                put(APPS, &r.exe);
+                for c in 0..N_COL { msg(RULE + c as i32, 0x14E, r.v[c], 0); }
+            }
+        }
+        (RULE_SAVE | RULE_DEL, 0) => {
+            let mut exe = text(APPS).trim().to_lowercase().replace([',', '|'], "");
+            if !exe.is_empty() && !exe.ends_with(".exe") { exe += ".exe"; }
+            if exe.is_empty() { return note(t("Hãy chọn hoặc nhập tên ứng dụng.", "Pick or type an application.")); }
+            let mut v = [0; N_COL];
+            if id == RULE_SAVE { for (c, x) in v.iter_mut().enumerate() { *x = sel(RULE + c as i32); } }
+            change(|c| c.set_rule(Rule { exe, v }));
             refresh();
         }
         (LIST, 1) => {
@@ -408,14 +452,32 @@ fn command(id: i32, code: usize) {
             let s = app(|a| a.eng.table.text()).unwrap_or_default();
             if !rt::write(&p, s.as_bytes()) { note(t("Không ghi được tệp.", "Cannot write the file.")); }
         },
+        (MACRO_FILE, 0) => if let Some(p) = pick(false, "") {
+            app(|a| {
+                a.cfg.macro_file = p.strip_prefix(&(a.cfg.dir.clone() + "\\")).filter(|f| !f.contains('\\')).unwrap_or(&p).into();
+                a.eng.table = a.cfg.macros();
+                a.apply();
+            });
+            refresh();
+        },
+        (BACKUP, 0) => if let Some(p) = pick(true, "daukey-sao-luu.txt") {
+            let s = app(|a| a.cfg.backup(&a.eng.table)).unwrap_or_default();
+            note(if rt::write(&p, s.as_bytes()) { t("Đã sao lưu.", "Backup saved.") } else { t("Không ghi được tệp.", "Cannot write the file.") });
+        },
+        (RESTORE, 0) => if let Some(s) = pick(false, "").and_then(|p| rt::read(&p)) {
+            let Some((c, m)) = Config::restore(&s) else { return note(t("Đây không phải tệp sao lưu của Dấu Key.", "This is not a Dấu Key backup.")) };
+            if !ask(t("Thay mọi cài đặt và bảng gõ tắt hiện tại bằng bản sao lưu?", "Replace all current settings and macros with the backup?")) { return; }
+            app(|a| { c.save_macros(&m); a.eng.table = m; a.cfg = c; a.apply(); });
+            unsafe { PostMessageW(hwnd(), WM_REBUILD, 0, 0); }
+        },
         (FROM | TO | CASE, 1) => { let v = [sel(FROM), sel(TO), sel(CASE)]; change(|c| c.conv = v); }
         (CONV | CONV_CLIP, 0) => {
             let Some((c, s)) = app(|a| (a.cfg.conv, a.cfg.on(F::StripConv))) else { return };
-            if id == CONV { put(DST, &clip::tool(&text(SRC), c, s)); }
+            if id == CONV { put(DST, &clip::tool(&clip::Data { text: text(SRC), rtf: None }, c, s).text); }
             else if let Some(x) = clip::get() {
                 let out = clip::tool(&x, c, s);
                 clip::set(&out);
-                put(SRC, &x); put(DST, &out);
+                put(SRC, &x.text); put(DST, &out.text);
             } else { note(t("Clipboard không có chữ.", "The clipboard has no text.")); }
         }
         (CONV_FILE, 0) => convert_file(),

@@ -267,7 +267,7 @@ fn random_keys_every_option() {
         let k: String = (0..14).map(|_| { s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             keys[(s >> 33) as usize % keys.len()] as char }).collect();
         let b = |i: usize| round >> i & 1 == 1;
-        let mut e = Engine::new(Options { keymap: Method::LIST[round % 7].0.keymap(), charset: Charset::ALL[round / 7 % 10].0,
+        let mut e = Engine::new(Options { keymap: Method::LIST[round % 7].0.keymap(), charset: Charset::ALL[round / 7 % 12].0,
             shorthand: b(0), quick_consonants: b(1), quick_start: b(2), quick_end: b(3), auto_cap: b(4), double_space: b(5),
             brackets: b(6), spell: !b(7), free_marking: !b(8), loose_initials: b(9), ..Default::default() });
         e.table = MacroTable::parse("a/o=xin chào\nd=đường\n");
@@ -291,4 +291,49 @@ fn shorthand_reference() {
         if got.trim_end() != w { bad.push(format!("{k}: {got}!= {w}")); }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
+fn reopen_word_after_space() {
+    assert_eq!(telex("vieet \u{8}j "), "việt ");
+    assert_eq!(telex("toan,\u{8}s "), "toán ");
+    assert_eq!(telex("vn \u{8} "), "vn ");
+    assert_eq!(telex("text \u{8}s "), "texts ");
+}
+#[test]
+fn fix_hoi_nga() {
+    assert!(lists::WRONG_TONE.iter().all(|w| is_syllable(w)));
+    let o = Options { fix_tone: true, ..Default::default() };
+    assert_eq!(ty(o, "nhuwngr Mooir nghir nghix cuax "), "những Mỗi nghỉ nghĩ của ");
+}
+#[test]
+fn built_in_lists() {
+    let mut e = Engine::new(Options::default());
+    e.table = MacroTable::parse("k=ca");
+    e.extra = MacroTable::parse(&(String::from(lists::CHAT) + lists::SYMBOLS));
+    let mut o = vec![];
+    feed(&mut e, &mut o, "k dc \\alpha \\leq (vs) C:\\tmp ");
+    assert_eq!(o.iter().collect::<String>(), "ca được α ≤ (với) C:\\tmp ");
+}
+#[test]
+fn misspelt_flag() {
+    let mut e = Engine::new(Options { restore_invalid: false, ..Default::default() });
+    for (w, bad) in [("tieengs", false), ("tets", false), ("ddasx", false), ("texts", false), ("taacm", true)] {
+        for c in w.chars() { e.key(c); }
+        e.word_break(' ');
+        assert_eq!(e.misspelt, bad, "{w}");
+    }
+}
+#[test]
+fn rtf() {
+    use charset::*;
+    let src = r"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil .VnTime;}{\f1 .VnTimeH;}{\f2 Arial;}}{\*\generator X \'b5;}\f0\fs28 Vi\'d6t {\b Nam \f1 ti\'d5ng}\par \f2 caf\'e9 \{x\}\par }";
+    let want = r"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Times New Roman;}{\f1 Times New Roman;}{\f2 Arial;}}{\*\generator X \'b5;}\f0\fs28 Vi\uc1\u7879?t {\b Nam \f1 TI\uc1\u7870?NG}\par \f2 caf\'e9 \{x\}\par }";
+    assert_eq!(rtf::convert_rtf(src, Some(Charset::Tcvn3), Charset::Unicode, Case::Keep, false).unwrap(), want);
+    let u = r"{\rtf1{\fonttbl{\f0 Arial;}}\uc1 Vi\u7879?t \u273?\u224\'e0 xong}";
+    assert_eq!(rtf::convert_rtf(u, None, Charset::Unicode, Case::Upper, false).unwrap(), r"{\rtf1{\fonttbl{\f0 Arial;}}\uc1 VI\uc1\u7878?T \uc1\u272?\'c0 XONG}");
+    assert!(rtf::convert_rtf("abc", None, Charset::Unicode, Case::Keep, false).is_none());
+    // Dữ liệu hỏng không được làm dừng chương trình.
+    for i in 0..src.len() { rtf::convert_rtf(&src[..i], None, Charset::Unicode, Case::Keep, false); }
+    rtf::convert_rtf("{\\rtf1 \\bin99999 x\\u", None, Charset::Unicode, Case::Keep, false);
 }

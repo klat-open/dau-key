@@ -70,6 +70,8 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn GetWindowTextLengthW(h: H) -> i32;
     pub fn GetWindowTextW(h: H, p: *mut u16, n: i32) -> i32;
     pub fn SetWindowTextW(h: H, p: W) -> i32;
+    pub fn EnumChildWindows(h: H, f: EnumProc, l: isize) -> i32;
+    pub fn RegisterClipboardFormatW(n: W) -> u32;
     pub fn EnumWindows(f: EnumProc, l: isize) -> i32;
     pub fn MessageBoxW(h: H, t: W, c: W, f: u32) -> i32;
     pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize;
@@ -102,6 +104,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn SetWinEventHook(a: u32, b: u32, m: H, f: WinEventProc, p: u32, t: u32, fl: u32) -> H;
 }
 #[link(name = "kernel32")] extern "system" {
+    pub fn LoadLibraryW(n: W) -> H;
     pub fn GetModuleHandleW(n: W) -> H;
     pub fn OpenProcess(a: u32, i: i32, pid: u32) -> H;
     pub fn CloseHandle(h: H) -> i32;
@@ -137,6 +140,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
 }
 #[link(name = "shell32")] extern "system" {
     pub fn Shell_NotifyIconW(m: u32, d: *mut NOTIFYICONDATA) -> i32;
+    pub fn IsUserAnAdmin() -> i32;
     pub fn ShellExecuteW(h: H, v: W, f: W, a: W, d: W, s: i32) -> H;
 }
 #[link(name = "gdi32")] extern "system" {

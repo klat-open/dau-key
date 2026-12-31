@@ -3,18 +3,19 @@ use crate::tables::{compose, decompose, is_vowel, Mark};
 use alloc::{format, string::{String, ToString}, vec::Vec};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Charset { Unicode, Compound, Tcvn3, Vni, Viqr, Viscii, Utf8Raw, NcrDec, NcrHex, CStr }
+pub enum Charset { Unicode, Compound, Tcvn3, Vni, Viqr, Viscii, Vps, VietwareX, Utf8Raw, NcrDec, NcrHex, CStr }
 impl Charset {
     /// (bảng mã, khóa cấu hình, tên hiển thị)
-    pub const ALL: [(Charset, &'static str, &'static str); 10] = [
+    pub const ALL: [(Charset, &'static str, &'static str); 12] = [
         (Charset::Unicode, "unicode", "Unicode"), (Charset::Compound, "to_hop", "Unicode tổ hợp (CP 1258)"),
         (Charset::Tcvn3, "tcvn3", "TCVN3 (ABC)"), (Charset::Vni, "vni", "VNI Windows"),
         (Charset::Viqr, "viqr", "VIQR"), (Charset::Viscii, "viscii", "VISCII"),
         (Charset::Utf8Raw, "utf8", "UTF-8 Literal"), (Charset::NcrDec, "ncr", "NCR thập phân (&#7879;)"),
         (Charset::NcrHex, "ncr_hex", "NCR thập lục phân (&#x1EC7;)"), (Charset::CStr, "c", "Chuỗi C (\\x1EC7)"),
+        (Charset::Vps, "vps", "VPS Windows"), (Charset::VietwareX, "vietware_x", "Vietware X"),
     ];
     /// Mỗi ký tự là một byte của phông chữ cũ.
-    pub fn is_bytes(self) -> bool { matches!(self, Charset::Tcvn3 | Charset::Vni | Charset::Viscii | Charset::Utf8Raw) }
+    pub fn is_bytes(self) -> bool { matches!(self, Charset::Tcvn3 | Charset::Vni | Charset::Viscii | Charset::Vps | Charset::VietwareX | Charset::Utf8Raw) }
 }
 
 /// 73 chữ thường có dấu và nguyên âm, cùng thứ tự với các bảng dưới.
@@ -30,6 +31,9 @@ const VNI: [&str; 73] = [
     "o","où","oø","oû","oõ","oï", "oâ","oá","oà","oå","oã","oä", "ô","ôù","ôø","ôû","ôõ","ôï",
     "u","uù","uø","uû","uõ","uï", "ö","öù","öø","öû","öõ","öï", "y","yù","yø","yû","yõ","î", "ñ",
 ];
+const VPS: [u8; 73] = [0x61, 0xE1, 0xE0, 0xE4, 0xE3, 0xE5, 0xE6, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xE2, 0xC3, 0xC0, 0xC4, 0xC5, 0xC6, 0x65, 0xE9, 0xE8, 0xC8, 0xEB, 0xCB, 0xEA, 0x89, 0x8A, 0x8B, 0xCD, 0x8C, 0x69, 0xED, 0xEC, 0xCC, 0xEF, 0xCE, 0x6F, 0xF3, 0xF2, 0xD5, 0xF5, 0x86, 0xF4, 0xD3, 0xD2, 0xB0, 0x87, 0xB6, 0xD6, 0xA7, 0xA9, 0xAA, 0xAB, 0xAE, 0x75, 0xFA, 0xF9, 0xFB, 0xDB, 0xF8, 0xDC, 0xD9, 0xD8, 0xBA, 0xBB, 0xBF, 0x79, 0x9A, 0xFF, 0x9B, 0xCF, 0x9C, 0xC7];
+const VPS_CAPS: [u8; 73] = [0x41, 0xC1, 0x80, 0x81, 0x82, 0x02, 0x88, 0x8D, 0x8E, 0x8F, 0xF0, 0x04, 0xC2, 0x83, 0x84, 0x85, 0x1C, 0x03, 0x45, 0xC9, 0xD7, 0xDE, 0xFE, 0x05, 0xCA, 0x90, 0x93, 0x94, 0x95, 0x06, 0x49, 0xB4, 0xB5, 0xB7, 0xB8, 0x10, 0x4F, 0xB9, 0xBC, 0xBD, 0xBE, 0x11, 0xD4, 0x96, 0x97, 0x98, 0x99, 0x12, 0xF7, 0x9D, 0x9E, 0x9F, 0xA6, 0x13, 0x55, 0xDA, 0xA8, 0xD1, 0xAC, 0x14, 0xD0, 0xAD, 0xAF, 0xB1, 0x1D, 0x15, 0x59, 0xDD, 0xB2, 0xFD, 0xB3, 0x19, 0xF1];
+const VIETWARE_X: [&str; 73] = ["a", "aï", "aì", "aí", "aî", "aû", "à", "àõ", "àò", "àó", "àô", "àû", "á", "áú", "áö", "áø", "áù", "áû", "e", "eï", "eì", "eí", "eî", "eû", "ã", "ãú", "ãö", "ãø", "ãù", "ãû", "i", "ê", "ç", "è", "é", "ë", "o", "oï", "oì", "oí", "oî", "oü", "ä", "äú", "äö", "äø", "äù", "äü", "å", "åï", "åì", "åí", "åî", "åü", "u", "uï", "uì", "uí", "uî", "uû", "æ", "æï", "æì", "æí", "æî", "æû", "y", "yï", "yì", "yí", "yî", "yñ", "â"];
 /// Dấu thanh rời theo thứ tự sắc, huyền, hỏi, ngã, nặng.
 const TONES: [char; 5] = ['\u{301}', '\u{300}', '\u{309}', '\u{303}', '\u{323}'];
 const VIQR_TONES: [char; 5] = ['\'', '`', '?', '~', '.'];
@@ -76,12 +80,12 @@ pub fn encode(text: &str, cs: Charset) -> String {
                 (_, Some(i)) => out.push(byte_char(TCVN3[i])),
                 _ => out.push(c),
             },
-            Charset::Vni => match i {
-                Some(i) => out.extend(VNI[i].chars().map(|x| if caps { upper(x) } else { x })),
+            Charset::Vni | Charset::VietwareX => match i {
+                Some(i) => out.extend((if cs == Charset::Vni { &VNI } else { &VIETWARE_X })[i].chars().map(|x| if caps { upper(x) } else { x })),
                 None => out.push(c),
             },
-            Charset::Viscii => match i {
-                Some(i) => out.push(byte_char(if caps { VISCII_CAPS[i] } else { VISCII[i] })),
+            Charset::Viscii | Charset::Vps => match i {
+                Some(i) => out.push(byte_char(match (cs, caps) { (Charset::Vps, true) => VPS_CAPS, (Charset::Vps, _) => VPS, (_, true) => VISCII_CAPS, _ => VISCII }[i])),
                 None => out.push(c),
             },
             Charset::Viqr => {
@@ -128,14 +132,16 @@ pub fn decode(text: &str, cs: Charset) -> String {
                 if let Some(x) = TCVN3_CAPS.iter().find(|x| x.1 == b) { put = x.0; }
                 else if let Some(x) = TCVN3.iter().position(|&x| x == b) { put = nth(x); }
             },
-            Charset::Viscii => if let (true, Some(b)) = (!c.is_ascii() || (c as u32) < 32 && !matches!(c, '\t' | '\r' | '\n'), char_byte(c)) {
-                if let Some(x) = VISCII.iter().position(|&x| x == b) { put = nth(x); }
-                else if let Some(x) = VISCII_CAPS.iter().position(|&x| x == b) { put = upper(nth(x)); }
+            Charset::Viscii | Charset::Vps => if let (true, Some(b)) = (!c.is_ascii() || (c as u32) < 32 && !matches!(c, '\t' | '\r' | '\n'), char_byte(c)) {
+                let (small, caps) = if cs == Charset::Vps { (&VPS, &VPS_CAPS) } else { (&VISCII, &VISCII_CAPS) };
+                if let Some(x) = small.iter().position(|&x| x == b) { put = nth(x); }
+                else if let Some(x) = caps.iter().position(|&x| x == b) { put = upper(nth(x)); }
             },
-            Charset::Vni => {
+            Charset::Vni | Charset::VietwareX => {
+                let map = if cs == Charset::Vni { &VNI } else { &VIETWARE_X };
                 let (a, b) = (lower(c), lower(next));
-                let two = VNI.iter().position(|v| { let mut v = v.chars(); v.next() == Some(a) && v.next() == Some(b) });
-                let one = || VNI.iter().position(|v| { let mut v = v.chars(); v.next() == Some(a) && v.next().is_none() });
+                let two = map.iter().position(|v| { let mut v = v.chars(); v.next() == Some(a) && v.next() == Some(b) });
+                let one = || map.iter().position(|v| { let mut v = v.chars(); v.next() == Some(a) && v.next().is_none() });
                 if let Some(x) = two.inspect(|_| used = 2).or_else(one) { put = if a != c { upper(nth(x)) } else { nth(x) }; }
             }
             Charset::Viqr => {

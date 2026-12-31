@@ -14,7 +14,7 @@ mod rivals;
 mod rt;
 use api::*;
 use daukey_core::{hotkeys::{self, Hotkey}, Action, Charset, Engine, Method};
-use config::{Config, F};
+use config::{Config, Rule, F, OFF, SUGGEST_FIX};
 use alloc::{format, string::String, vec::Vec};
 use core::cell::RefCell;
 
@@ -31,9 +31,9 @@ const QUIET: &str = "/khay";
 /// Tham số khi thay bản đang chạy (chạy lại với quyền quản trị).
 const REPLACE: &str = "/thay";
 
-pub struct App { taskbar: u32, eng: Engine, cfg: Config, hwnd: H, fg: H, exe: String, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>,
+pub struct App { taskbar: u32, eng: Engine, cfg: Config, hwnd: H, fg: H, exe: String, rule: Rule, viet: bool, plain: bool, chord: u8, capture: Option<usize>,
     /// Chế độ Anh/Việt đã nhớ cho từng ứng dụng.
-    modes: Vec<(String, bool)>, job: Option<clip::Job>, clip_old: Option<Option<String>>, icons: [H; 2], hooks: [H; 2] }
+    modes: Vec<(String, bool)>, job: Option<clip::Job>, clip_old: Option<Option<clip::Data>>, icons: [H; 2], hooks: [H; 2] }
 /// Chỉ luồng chính chạm vào: hook và cửa sổ đều được gọi trên luồng này.
 struct Main(RefCell<Option<App>>);
 unsafe impl Sync for Main {}
@@ -50,7 +50,25 @@ fn mod_of(vk: u32) -> Option<u8> {
     })
 }
 
+/// Tên tệp chạy của cửa sổ. Ứng dụng Windows Store nằm trong khung chung nên phải tìm cửa sổ con của tiến trình khác.
 pub fn exe_of(hwnd: H) -> String {
+    unsafe extern "system" fn other(h: H, l: isize) -> i32 {
+        let p = &mut *(l as *mut (u32, H));
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid != p.0 { p.1 = h; return 0; }
+        1
+    }
+    let e = process_of(hwnd);
+    if e != "applicationframehost.exe" { return e; }
+    let mut found = (0, 0);
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut found.0);
+        EnumChildWindows(hwnd, other, &mut found as *mut _ as isize);
+    }
+    if found.1 != 0 { process_of(found.1) } else { e }
+}
+fn process_of(hwnd: H) -> String {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -116,7 +134,7 @@ impl App {
         }
         if let Some(i) = self.cfg.keys.find(hk) { self.post(WM_ACTION, i, 0); return true; }
         self.focus();
-        if self.excluded { return false; }
+        if self.rule.v[0] == OFF || self.plain { return false; }
         if down(0x11) || down(0x12) || down(0x5B) || down(0x5C) { self.eng.reset(); return false; }
         let shift = down(0x10);
         let mut brk = false;
@@ -134,12 +152,14 @@ impl App {
             }
             _ => { self.eng.reset(); return false; }
         };
+        if brk && self.eng.misspelt && self.cfg.on(F::BeepBad) { unsafe { MessageBeep(0x30); } }
         match act {
             Action::Pass => false,
             Action::Replace { del, ins } => {
                 let after = brk.then_some((vk as u16, k.scan as u16, k.flags & 1));
-                let paste = self.cfg.on(F::Clip) && !ins.is_empty() && self.paste(&ins);
-                deliver(del, &ins, self.suggest, paste, after);
+                let clip = match self.rule.v[3] { 0 => self.cfg.on(F::Clip), s => s == 3 };
+                let paste = clip && !ins.is_empty() && self.paste(&ins);
+                deliver(del, &ins, self.rule.v[3] == SUGGEST_FIX, paste, after);
                 true
             }
         }
@@ -166,13 +186,20 @@ impl App {
         self.fg = fg;
         self.eng.reset();
         self.exe = exe_of(fg);
-        self.suggest = self.cfg.suggest.contains(&self.exe);
-        self.excluded = self.cfg.exclude.contains(&self.exe);
-        if self.cfg.on(F::PerApp) {
-            if let Some(&(_, on)) = self.modes.iter().find(|m| m.0 == self.exe) {
-                if on != self.cfg.on(F::Viet) { self.cfg.set(F::Viet, on); self.eng.opt.vietnamese = on; self.post(WM_TRAY_ICON, 0, 0); }
-            }
+        let old = self.viet;
+        self.profile();
+        if self.viet != old { self.post(WM_TRAY_ICON, 0, 0); }
+    }
+    /// Tính lại tùy chọn cho ứng dụng đang gõ.
+    fn profile(&mut self) {
+        self.rule = self.cfg.rule(&self.exe);
+        let own = match self.rule.v[0] { 1 => Some(true), 2 => Some(false), _ => None };
+        self.viet = self.cfg.on(F::Viet);
+        if own.is_some() || self.cfg.on(F::PerApp) {
+            self.viet = self.modes.iter().find(|m| m.0 == self.exe).map(|m| m.1).or(own).unwrap_or(self.viet);
         }
+        self.eng.opt = self.cfg.options(&self.rule);
+        self.eng.opt.vietnamese = self.viet;
     }
     /// Đặt `ins` vào clipboard để dán. false: clipboard đang giữ ảnh hoặc tệp, hãy gửi như thường.
     fn paste(&mut self, ins: &str) -> bool {
@@ -180,7 +207,7 @@ impl App {
             if clip::busy() { return false; }
             self.clip_old = Some(clip::get());
         }
-        if !clip::set(ins) { return false; }
+        if !clip::set_text(ins) { return false; }
         unsafe { SetTimer(self.hwnd, clip::RESTORE, 600, 0); }
         true
     }
@@ -188,21 +215,24 @@ impl App {
     /// Áp dụng và lưu cấu hình vừa đổi.
     pub fn apply(&mut self) {
         self.eng.reset();
-        self.eng.opt = self.cfg.options();
+        self.profile();
         self.eng.keep = self.cfg.keep.clone();
-        self.suggest = self.cfg.suggest.contains(&self.exe);
-        self.excluded = self.cfg.exclude.contains(&self.exe);
+        self.eng.extra = self.cfg.extra();
         self.cfg.save();
         self.tray(1);
     }
-    fn flip(&mut self, f: F) {
-        self.cfg.set(f, !self.cfg.on(f));
-        if f == F::Viet {
-            let (exe, on) = (self.exe.clone(), self.cfg.on(f));
+    fn flip(&mut self, f: F) { self.cfg.set(f, !self.cfg.on(f)); self.apply(); }
+    /// Đổi Anh/Việt. Ứng dụng có chế độ riêng thì không ảnh hưởng tới ứng dụng khác.
+    fn toggle(&mut self) {
+        let on = !self.viet;
+        let own = matches!(self.rule.v[0], 1 | 2);
+        if own || self.cfg.on(F::PerApp) {
+            let exe = self.exe.clone();
             self.modes.retain(|m| m.0 != exe);
             self.modes.push((exe, on));
-            if self.cfg.on(F::Beep) { unsafe { MessageBeep(if on { 0x40 } else { 0 }); } }
         }
+        if !own { self.cfg.set(F::Viet, on); }
+        if self.cfg.on(F::Beep) { unsafe { MessageBeep(if on { 0x40 } else { 0 }); } }
         self.apply();
     }
     fn restore_word(&mut self) {
@@ -222,7 +252,7 @@ impl App {
             d.id = 1;
             d.flags = 7;
             d.msg = WM_TRAY;
-            let vi = self.cfg.on(F::Viet);
+            let vi = self.viet;
             d.icon = self.icons[vi as usize];
             let tip = w(if vi { "Dấu Key: tiếng Việt" } else { "Dấu Key: tiếng Anh" });
             d.tip[..tip.len()].copy_from_slice(&tip);
@@ -279,7 +309,7 @@ fn act(i: usize) {
         _ => {}
     }
     app(|a| match i {
-        0 => a.flip(F::Viet),
+        0 => a.toggle(),
         1 => {
             let n = Method::LIST.iter().position(|m| m.0 == a.cfg.method).unwrap_or(0);
             a.cfg.method = Method::LIST[(n + 1) % Method::LIST.len()].0;
@@ -290,9 +320,9 @@ fn act(i: usize) {
             a.focus();
             let exe = a.exe.clone();
             if exe.is_empty() { return; }
-            let n = a.cfg.exclude.len();
-            a.cfg.exclude.retain(|e| *e != exe);
-            if a.cfg.exclude.len() == n { a.cfg.exclude.push(exe); }
+            let mut r = Rule { exe, v: a.rule.v };
+            r.v[0] = if r.v[0] == OFF { 0 } else { OFF };
+            a.cfg.set_rule(r);
             a.apply();
         }
         8 => a.restore_word(),
@@ -341,7 +371,7 @@ pub fn restart_as_admin() {
 }
 
 fn menu(hwnd: H) {
-    let Some((flags, method, cs, keys)) = app(|a| (a.cfg.flags, a.cfg.method, a.cfg.charset, a.cfg.keys)) else { return };
+    let Some((flags, viet, method, cs, keys)) = app(|a| (a.cfg.flags, a.viet, a.cfg.method, a.cfg.charset, a.cfg.keys)) else { return };
     let on = |f: F| if flags[f as usize] { 8 } else { 0 };
     let t = |vi: &'static str, en: &'static str| if flags[F::English as usize] { en } else { vi };
     let hk = |s: &str, i: usize| keys.get(i).map_or(s.into(), |h| format!("{s}\t{h}"));
@@ -351,7 +381,7 @@ fn menu(hwnd: H) {
         let (ms, cset) = (CreatePopupMenu(), CreatePopupMenu());
         add(m, 0, 11, &hk(t("Bảng điều khiển...", "Control panel..."), 5));
         AppendMenuW(m, 0x800, 0, core::ptr::null());
-        add(m, on(F::Viet), 1, &hk(t("Gõ tiếng Việt", "Type Vietnamese"), 0));
+        add(m, if viet { 8 } else { 0 }, 1, &hk(t("Gõ tiếng Việt", "Type Vietnamese"), 0));
         for (i, x) in Method::LIST.iter().enumerate() { add(ms, if x.0 == method { 8 } else { 0 }, 100 + i, x.2); }
         for (i, x) in Charset::ALL.iter().enumerate() { add(cset, if x.0 == cs { 8 } else { 0 }, 200 + i, &x.2.replace('&', "&&")); }
         add(m, 0x10, ms as usize, t("Kiểu gõ", "Input method"));
@@ -439,12 +469,18 @@ fn run() {
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, inst, 0);
         let cfg = Config::load();
-        let mut eng = Engine::new(cfg.options());
+        if cfg.on(F::Admin) && args != REPLACE && IsUserAnAdmin() == 0 {
+            // Bản mới chờ bản này nhả khóa. Người dùng từ chối thì chạy với quyền thường.
+            if rt::open("runas", &rt::exe_path(), REPLACE) { return; }
+        }
+        let mut eng = Engine::new(cfg.options(&Rule::default()));
         eng.table = cfg.macros();
+        eng.extra = cfg.extra();
         eng.keep = cfg.keep.clone();
         let greet = args != QUIET && (cfg.first_run || cfg.on(F::ShowPanel));
-        let mut a = App { taskbar: RegisterWindowMessageW(w("TaskbarCreated").as_ptr()), eng, cfg, hwnd, fg: 0, exe: String::new(), suggest: false, excluded: false,
+        let mut a = App { taskbar: RegisterWindowMessageW(w("TaskbarCreated").as_ptr()), eng, cfg, hwnd, fg: 0, exe: String::new(), rule: Rule::default(), viet: true, plain: false,
             chord: 0, capture: None, modes: Vec::new(), job: None, clip_old: None, icons: [icon(2), icon(3)], hooks: [0; 2] };
+        a.profile();
         a.rehook();
         a.tray(0);
         *APP.0.borrow_mut() = Some(a);

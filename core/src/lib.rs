@@ -6,8 +6,10 @@
 extern crate alloc;
 pub mod charset;
 pub mod hotkeys;
+pub mod lists;
 mod macros;
 mod method;
+pub mod rtf;
 mod tables;
 use alloc::{string::{String, ToString}, vec::Vec};
 pub use charset::Charset;
@@ -48,6 +50,8 @@ pub struct Options {
     pub auto_cap: bool,
     /// Hai dấu cách thành ". "
     pub double_space: bool,
+    /// Đổi hỏi thành ngã và ngược lại khi âm tiết đã gõ không có thật.
+    pub fix_tone: bool,
     /// Giữ nguyên từ trong `Engine::keep`.
     pub keep_words: bool,
 }
@@ -57,7 +61,7 @@ impl Default for Options {
         Options { keymap: Method::Telex.keymap(), charset: Charset::Unicode, vietnamese: true, modern_tone: false,
                   spell: true, restore_invalid: true, free_marking: true, loose_initials: false, brackets: false,
                   macros: true, macros_always: true, macros_case: true, quick_consonants: false, quick_start: false,
-                  quick_end: false, auto_sac: false, shorthand: false, auto_cap: false, double_space: false, keep_words: true }
+                  quick_end: false, auto_sac: false, shorthand: false, auto_cap: false, double_space: false, fix_tone: false, keep_words: true }
     }
 }
 
@@ -73,11 +77,19 @@ pub enum Action {
 #[derive(Clone, Copy, Debug)]
 struct Letter { base: char, mark: Mark, upper: bool }
 
+/// Từ vừa gõ xong, để gõ tiếp khi người dùng xóa dấu cách ngay sau nó.
+struct Closed { word: Vec<Letter>, tone: u8, raw: String, raw_ok: bool, literal: bool }
+
 struct Expanded { len: usize, short: String }
 
 pub struct Engine {
     pub opt: Options,
     pub table: MacroTable,
+    /// Bảng có sẵn (viết tắt khi nhắn tin, ký hiệu), dùng sau bảng của người dùng.
+    pub extra: MacroTable,
+    closed: Option<Closed>,
+    /// Từ vừa kết thúc có dấu nhưng sai chính tả.
+    pub misspelt: bool,
     /// Từ người dùng muốn giữ nguyên như phím đã gõ, chữ thường, đã sắp xếp.
     pub keep: Vec<String>,
     /// Phần đứng trước từ hiện tại, khi có chữ viết tắt chứa dấu câu ("n/c").
@@ -105,7 +117,7 @@ const MAX_WORD: usize = 64;
 
 impl Engine {
     pub fn new(opt: Options) -> Self {
-        Engine { opt, table: MacroTable::default(), keep: Vec::new(), prefix: String::new(), sentence: 0, spaced: false,
+        Engine { opt, table: MacroTable::default(), extra: MacroTable::default(), closed: None, misspelt: false, keep: Vec::new(), prefix: String::new(), sentence: 0, spaced: false,
                  escaped: false, direct: None, word: Vec::new(), tone: 0, raw: String::new(),
                  raw_ok: true, literal: false, skip_break: false, expanded: None }
     }
@@ -113,6 +125,7 @@ impl Engine {
     /// Quên từ đang gõ: con trỏ di chuyển, đổi cửa sổ, bấm chuột.
     pub fn reset(&mut self) {
         self.clear_word();
+        self.closed = None;
         self.prefix.clear();
         self.sentence = 0;
         self.spaced = false;
@@ -132,6 +145,7 @@ impl Engine {
     /// Chữ và số.
     pub fn key(&mut self, typed: char) -> Action {
         self.expanded = None;
+        self.closed = None;
         self.spaced = false;
         let before = self.shown();
         let mut c = typed;
@@ -152,6 +166,7 @@ impl Engine {
         self.raw.push(c);
         if !self.apply(f, c, false) { self.raw.truncate(raw); return None; }
         self.expanded = None;
+        self.closed = None;
         self.sentence = 0;
         Some(diff(&before, &self.shown(), Some(c)))
     }
@@ -176,16 +191,20 @@ impl Engine {
         let cs = self.opt.charset;
         let shown = self.text();
         let full = self.prefix.clone() + &shown;
-        let hold = !c.is_whitespace() && self.table.has_prefix(&(full.clone() + &c.to_string()));
+        let more = full.clone() + &c.to_string();
+        let hold = !c.is_whitespace() && (self.table.has_prefix(&more) || self.opt.vietnamese && self.extra.has_prefix(&more));
         let macros = self.opt.macros && (self.opt.vietnamese || self.opt.macros_always);
         let mut act = Action::Pass;
         let mut expanded = None;
         let mut after = shown.clone();
+        self.misspelt = self.opt.vietnamese && !self.literal && self.has_vowel() && shown != self.raw && !self.complete()
+            && self.word.iter().any(|l| l.mark != Mark::None) | (self.tone > 0);
         if !full.is_empty() && !self.skip_break {
-            let look = |t: &str| self.table.expand(t, self.opt.macros_case);
+            let look = |t: &str| if macros { self.table.expand(t, self.opt.macros_case) } else { None }
+                .or_else(|| if self.opt.vietnamese { self.extra.expand(t, self.opt.macros_case) } else { None });
             let mut hit = None;
             let mut used = None;
-            if macros && !hold {
+            if !hold {
                 for (pre, word) in [(self.prefix.as_str(), full.as_str()), ("", shown.as_str())] {
                     hit = if self.raw_ok { look(&(String::from(pre) + &self.raw)) } else { None }.or_else(|| look(word));
                     if hit.is_some() { used = Some(String::from(word)); break; }
@@ -204,6 +223,10 @@ impl Engine {
                     && self.keep.binary_search(&self.raw.to_lowercase()).is_ok();
                 if keep || self.opt.spell && self.opt.restore_invalid && self.raw_ok && shown != self.raw
                     && self.has_vowel() && !self.complete() { sac = Some(self.raw.clone()); }
+                else if self.opt.fix_tone && matches!(self.tone, 3 | 4) && lists::WRONG_TONE.contains(&shown.to_lowercase().as_str()) {
+                    self.tone = 7 - self.tone;
+                    sac = Some(self.text());
+                }
                 else if (self.opt.auto_sac || self.opt.shorthand) && self.tone == 0 && self.ends_stop() && self.complete() {
                     self.tone = 1;
                     sac = Some(self.text());
@@ -227,7 +250,12 @@ impl Engine {
             _ => 0,
         };
         self.prefix = if hold { core::mem::take(&mut self.prefix) + &after + &c.to_string() } else { String::new() };
+        // Còn đúng chữ của lõi trong ứng dụng thì nhớ lại, để xóa dấu cách rồi bỏ dấu tiếp.
+        let keep = !matches!(c, '\n' | '\t') && !self.word.is_empty() && !self.skip_break && after == self.text();
+        let closed = keep.then(|| Closed { word: core::mem::take(&mut self.word), tone: self.tone, raw: core::mem::take(&mut self.raw),
+            raw_ok: self.raw_ok, literal: self.literal });
         self.clear_word();
+        self.closed = closed;
         self.expanded = expanded;
         act
     }
@@ -241,6 +269,11 @@ impl Engine {
             self.literal = true;
             self.skip_break = true;
             return Action::Replace { del: e.len + 1, ins: charset::encode(&e.short, self.opt.charset) };
+        }
+        if let (true, Some(c)) = (self.word.is_empty(), self.closed.take()) {
+            self.clear_word();
+            (self.word, self.tone, self.raw, self.raw_ok, self.literal) = (c.word, c.tone, c.raw, c.raw_ok, c.literal);
+            return Action::Pass;
         }
         if self.word.is_empty() { self.reset(); return Action::Pass; }
         let before = self.shown();

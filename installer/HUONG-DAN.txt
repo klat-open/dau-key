@@ -1,4 +1,4 @@
-DẤU KEY 0.1.0 - BẢN THỬ
+DẤU KEY 0.2.0 - BẢN THỬ
 
 CHẠY
   Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.
@@ -14,6 +14,12 @@ CHẠY
 TỐC KÝ (bật ở thẻ "Tốc ký")
   f = ph, j = gi, z = d, k = kh, q = qu; cuối từ: g = ng, h = nh, k = ch.
   tilf = tiền, luwdj = lượt, nguwiif = người, phuwgg = phương, ticc = tiếc.
+
+CẤU HÌNH RIÊNG CHO ỨNG DỤNG (thẻ "Ứng dụng")
+  Chọn hoặc nhập tên tệp .exe, chọn chế độ, kiểu gõ, bảng mã, cách gửi chữ, bấm Lưu.
+  Ứng dụng gõ bị sai chữ: thử đổi "Cách gửi chữ".
+
+SAO LƯU: thẻ "Hệ thống", "Sao lưu mọi cài đặt" ghi cài đặt và gõ tắt vào một tệp.
 
 THỬ TỰ ĐỘNG (cần Windows 10 trở lên)
   Tải daukey-test.exe, mở Command Prompt trong thư mục chứa nó.
