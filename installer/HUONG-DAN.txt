@@ -1,19 +1,23 @@
-DẤU KEY - BẢN THỬ GIAI ĐOẠN 0
+DẤU KEY 0.1.0 - BẢN THỬ
 
 CHẠY
-  Mở daukey.exe. Biểu tượng V (tiếng Việt) hoặc E (tiếng Anh) hiện cạnh đồng hồ.
-  Bấm chuột trái vào biểu tượng, hoặc nhấn Ctrl+Shift, để đổi Anh/Việt.
-  Bấm chuột phải để chọn Telex/VNI, gõ tắt, phím tắt, khởi động cùng Windows, thoát.
-  Mở daukey.exe lần nữa cũng hiện cửa sổ phím tắt.
+  Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.
+  Biểu tượng V (tiếng Việt) hoặc E (tiếng Anh) nằm cạnh đồng hồ.
+    Bấm chuột trái hoặc nhấn Ctrl+Shift: đổi Anh/Việt.
+    Bấm đúp, hoặc mở daukey.exe lần nữa: mở bảng điều khiển.
+    Bấm chuột phải: menu nhanh.
+  Ctrl+Alt: trả từ đang gõ về đúng các phím đã nhấn.
+  Ctrl+Shift+F9: chuyển mã vùng chữ đang chọn.
 
   Tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
 
-GÕ TẮT
-  Sửa gotat.txt, mỗi dòng "viết tắt=nội dung", rồi chọn "Nạp lại cấu hình".
+TỐC KÝ (bật ở thẻ "Tốc ký")
+  f = ph, j = gi, z = d, k = kh, q = qu; cuối từ: g = ng, h = nh, k = ch.
+  tilf = tiền, luwdj = lượt, nguwiif = người, phuwgg = phương, ticc = tiếc.
 
 THỬ TỰ ĐỘNG (cần Windows 10 trở lên)
   Tải daukey-test.exe, mở Command Prompt trong thư mục chứa nó.
-  Để daukey.exe chạy, bật tiếng Việt và Telex, giữ nguyên gotat.txt ban đầu.
+  Để daukey.exe chạy, bật tiếng Việt và Telex, giữ nguyên gotat.txt và các tùy chọn ban đầu.
   daukey-test excel 20     Bấm vào ô A1 của một bảng tính MỚI trong 5 giây.
   daukey-test van-ban 20   Bấm vào một tài liệu MỚI, trống: Notepad, Word, VS Code,
                            IntelliJ hoặc ô nhập nhiều dòng trên trình duyệt.

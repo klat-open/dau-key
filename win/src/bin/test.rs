@@ -1,6 +1,8 @@
 //! Công cụ gõ thử: gõ văn bản mẫu như bàn phím thật rồi đếm ký tự sai.
 //!   daukey-test tu-kiem [ms]    gõ vào ô chữ của chính công cụ
 //!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
+//!   daukey-test go "phím" "kết quả"         gõ một chuỗi bất kỳ vào ô chữ của công cụ
+//!   daukey-test vung-chon F9 "chữ" "kết quả"  chọn hết rồi nhấn Ctrl+Shift+F9
 //!   daukey-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
 //!   daukey-test excel [ms]      gõ từng ô Excel, bắt đầu từ một cột trống
 #[path = "../api.rs"] mod api;
@@ -38,9 +40,17 @@ fn stroke(vk: u16, with: Option<u16>, ms: u64) {
     pump(ms);
 }
 fn typed(text: &str, ms: u64) {
+    const PLAIN: &str = ";=,-./`[\\]'0123456789";
+    const SHIFT: &str = ":+<_>?~{|}\")!@#$%^&*(";
+    const VK: [u16; 21] = [0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xDB, 0xDC, 0xDD, 0xDE, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39];
     for c in text.chars() {
-        let vk = if c == ' ' { 0x20 } else { c.to_ascii_uppercase() as u16 };
-        stroke(vk, c.is_ascii_uppercase().then_some(0x10), ms);
+        let (vk, shift) = match c {
+            ' ' => (0x20, false),
+            '<' if text.contains("<<") => (8, false), // khi chuỗi có "<<", mỗi "<" là một Backspace
+            c if c.is_ascii_alphabetic() => (c.to_ascii_uppercase() as u16, c.is_ascii_uppercase()),
+            c => match (PLAIN.find(c), SHIFT.find(c)) { (Some(i), _) => (VK[i], false), (_, Some(i)) => (VK[i], true), _ => continue },
+        };
+        stroke(vk, shift.then_some(0x10), ms);
     }
 }
 
@@ -158,6 +168,32 @@ fn main() {
                 pump(300);
                 check(read_edit().trim_end(), want);
             }
+        }
+        "go" => {
+            own_window(false);
+            typed(&a[2], 5);
+            pump(300);
+            check(read_edit().trim_end(), &a[3]);
+        }
+        "vung-chon" => {
+            own_window(false);
+            let f: u16 = a[2][1..].parse().unwrap_or(9);
+            unsafe {
+                // Clipboard cũ phải còn nguyên sau khi đổi vùng chọn.
+                SetWindowTextW(EDIT, w("clipboard cu").as_ptr());
+                SendMessageW(EDIT, 0xB1, 0, -1);
+                SendMessageW(EDIT, 0x301, 0, 0);
+                SetWindowTextW(EDIT, w(&a[3]).as_ptr());
+                SendMessageW(EDIT, 0xB1, 0, -1);
+            }
+            pump(200);
+            let mut v = vec![key_input(0x11, 0, 0, 0), key_input(0x10, 0, 0, 0)];
+            tap(&mut v, 0x6F + f, 0);
+            v.extend([key_input(0x10, 0, 2, 0), key_input(0x11, 0, 2, 0)]);
+            for i in v { send(&[i]); }
+            pump(1800);
+            check(&read_edit(), &a[4]);
+            check(&clipboard(), "clipboard cu");
         }
         _ => {
             println!("Bấm vào ứng dụng cần thử trong 5 giây. Dùng tài liệu trống.");

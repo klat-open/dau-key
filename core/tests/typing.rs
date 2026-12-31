@@ -5,7 +5,7 @@ fn feed(e: &mut Engine, out: &mut Vec<char>, keys: &str) {
     for c in keys.chars() {
         let (a, brk) = if c == '\u{8}' { (e.backspace(), false) }
             else if c.is_ascii_alphanumeric() { (e.key(c), false) }
-            else { (e.word_break(c != '\n'), true) };
+            else if let Some(a) = e.punct(c) { (a, false) } else { (e.word_break(c), true) };
         match a {
             Action::Pass => if c == '\u{8}' { out.pop(); } else { out.push(c) },
             Action::Replace { del, ins } => {
@@ -40,7 +40,7 @@ fn telex_words() {
 }
 #[test]
 fn vni_words() {
-    let o = || Options { method: Method::Vni, ..Default::default() };
+    let o = || Options { keymap: Method::Vni.keymap(), ..Default::default() };
     for (k, w) in [("tie61ng vie65t ", "tiếng việt "), ("d9u7o7ng2 ", "đường "),
         ("d9ang8 ", "đăng "), ("covid19 2026 ", "covid19 2026 ")] { assert_eq!(ty(o(), k), w, "{k}"); }
 }
@@ -90,7 +90,7 @@ fn random_keys_never_desync() {
         for c in k.chars() {
             feed(&mut e, &mut o, &c.to_string());
             let shown: String = o.iter().collect();
-            assert!(shown.ends_with(&e.text()), "{k:?}: {shown} / {}", e.text());
+            assert!(shown.ends_with(&e.shown()), "{k:?}: {shown} / {}", e.text());
         }
     }
 }
@@ -135,4 +135,160 @@ fn encode(w: &str) -> Option<(String, String, String)> {
         else { return None; }
     }
     Some((mid, end + t, plain + t + &marks))
+}
+
+#[test]
+fn shorthand_telex() {
+    let o = || Options { shorthand: true, ..Default::default() };
+    for (k, w) in [
+        // phụ âm đầu, cuối
+        ("fair ", "phải "), ("jif jaf ", "gì già "), ("ki kos khawn zu zij ", "ki khó khăn du dị "), ("qay qee ", "quay quê "),
+        ("ngix ge ghe cer ", "nghĩ ghe ghe kẻ "), ("troong moong khoog xih tak bakj ", "trông mông không xinh tách bạch "),
+        // vần ghép: d l v
+        ("tilf muls nid nidj tyd tydj kyl qil il ", "tiền muốn niết niệt tuyết tuyệt khuyên quyên yên "),
+        ("holf tolf lodj kaal taafl ", "hoàn toàn loạt khuân tuần "), ("nud ludj luwdj buwv ", "nuốt luột lượt bươm "),
+        ("kid cid ked ngeoor kawd ", "khiết kiết khoét ngoẻo khoắt "),
+        // vần ghép: gõ đôi
+        ("uggs cuiis nguwiif ruwuuj nhiuuf ddiuuf ", "uống cuối người rượu nhiều điều "), ("ngippj ticcs viccj hoggf hoiif ", "nghiệp tiếc việc hoàng hoài "),
+        ("layy hayy khaayy ", "loay hoay khuây "), ("dduwggf dduwccj phuwgg ", "đường được phương "), ("iggs jiggs ", "yếng giếng "),
+        // vần ngược tự thêm sắc
+        ("bawt hocj tieesp ", "bắt học tiếp "),
+        // gõ đủ vẫn như thường
+        ("tieengs vieetj nguwowif dduwowcj hoanf toanf nghieeng ddawsk lawsk xooong ", "tiếng việt người được hoàn toàn nghiêng đắk lắk xoong "),
+        ("window google email ", "window google email "),
+    ] { assert_eq!(ty(o(), k), w, "{k}"); }
+}
+#[test]
+fn shorthand_vni() {
+    let o = || Options { shorthand: true, keymap: Method::Vni.keymap(), ..Default::default() };
+    for (k, w) in [("fu7z ngu7j2 kos toz tis nhiw2 d9iw2 laj haj ", "phương người khoác toang tiếc nhiều điều loay hoay "),
+        ("cus5 thus5 u7f mu7j2 ru7w5 ka6j ta6l2 hol2 ", "cuộc thuộc ướp mười rượu khuây tuần hoàn ")] {
+        assert_eq!(ty(o(), k), w, "{k}");
+    }
+}
+#[test]
+fn quick_start_end() {
+    let o = || Options { quick_start: true, quick_end: true, auto_sac: true, ..Default::default() };
+    for (k, w) in [("foongf ja wa wen ", "phồng gia qua quen "), ("mieesg xih vieet ", "miếng xinh viết ")] {
+        assert_eq!(ty(o(), k), w, "{k}"); }
+}
+#[test]
+fn methods() {
+    let m = |m: Method, k: &str| ty(Options { keymap: m.keymap(), ..Default::default() }, k);
+    assert_eq!(m(Method::Viqr, "tie^'ng Vie^.t ddu+o+`ng a(n "), "tiếng Việt đường ăn ");
+    assert_eq!(m(Method::Viqr, "ho?i \\. ban\\. "), "hỏi . ban. ");
+    assert_eq!(m(Method::SimpleTelex, "tw tuw w "), "tw tư w ");
+    assert_eq!(m(Method::Telex, "ww w www "), "w ư ww ");
+    assert_eq!(m(Method::TelexVni, "tieengs vie65t "), "tiếng việt ");
+    assert_eq!(m(Method::Tcvn, "ti3ng8 Vi3t9 0[]ng5 "), "tiếng Việt đường ");
+    let b = Options { brackets: true, ..Default::default() };
+    assert_eq!(ty(b, "t]f [ [[ a[0] "), "từ ơ [ a[0] ");
+    let k = Keymap::parse("q=sac v=nang x=gach");
+    assert_eq!(Keymap::parse(&k.text()), k);
+    assert_eq!(k.keys(Func::Tone(1)), "q");
+    for (m, ..) in Method::LIST { assert_eq!(Keymap::parse(&m.keymap().text()).0.len(), m.keymap().0.iter().filter(|x| x.1 != Func::Escape).count()); }
+}
+#[test]
+fn spelling_options() {
+    let o = Options { spell: false, ..Default::default() };
+    assert_eq!(ty(o, "texts "), "tét ");
+    let o = Options { free_marking: false, ..Default::default() };
+    assert_eq!(ty(o, "ddangs tana taan "), "đáng tana tân ");
+    let o = Options { loose_initials: true, ..Default::default() };
+    assert_eq!(ty(o, "zoo fos kroong pleiku "), "zô fó krông pleiku ");
+}
+#[test]
+fn sentence_and_space() {
+    let o = Options { auto_cap: true, double_space: true, ..Default::default() };
+    assert_eq!(ty(o, "chaof banj. toosi ddaay  owr nhaf\nxong"), "chào bạn. Tối đây. Ở nhà\nXong");
+}
+#[test]
+fn keep_list_and_restore() {
+    let mut e = Engine::new(Options::default());
+    e.keep = vec!["test".into(), "user".into()];
+    let mut o = vec![];
+    feed(&mut e, &mut o, "test User tets ");
+    assert_eq!(o.iter().collect::<String>(), "test User tét ");
+    feed(&mut e, &mut o, "tieengs");
+    match e.restore_raw() { Action::Replace { del, ins } => { o.truncate(o.len() - del); o.extend(ins.chars()); } _ => panic!() }
+    feed(&mut e, &mut o, " x");
+    assert_eq!(o.iter().collect::<String>(), "test User tét tieengs x");
+}
+#[test]
+fn macros_with_punctuation() {
+    let mut e = Engine::new(Options::default());
+    e.table = MacroTable::parse(";DO NOT DELETE THIS LINE*** version=1 ***\nn/c:nói chuyện\nn=năm\n#dc=địa chỉ\n");
+    let mut o = vec![];
+    feed(&mut e, &mut o, "n/c n #dc (n, n/a ");
+    assert_eq!(o.iter().collect::<String>(), "nói chuyện năm địa chỉ (năm, n/a ");
+    let mut t = MacroTable::parse("a=1");
+    assert!(t.set("b", "x\\ny") && !t.set("c d", "x") && !t.set("", "x"));
+    assert_eq!(MacroTable::parse(&t.text()).items, t.items);
+}
+#[test]
+fn charsets() {
+    use charset::*;
+    let s = "Tiếng Việt: ĐƯỜNG đi khó, ngã ba Nguyễn Huệ; ở ỷ ỵ ẵ ĩ ị ỉ OÁI ăm";
+    for (cs, _, n) in Charset::ALL {
+        let e = encode(s, cs);
+        let want = if cs == Charset::Tcvn3 { s.replace('Ờ', "ờ").replace('Á', "á") } else { s.to_string() };
+        assert_eq!(decode(&e, cs), want, "{n}: {e}");
+        assert_eq!(detect(&e), cs.min_eq(), "{n}: {e}");
+    }
+    assert_eq!(encode("Việt Đường", Charset::Vni), "Vieät Ñöôøng");
+    assert_eq!(encode("Việt Đường", Charset::Tcvn3), "ViÖt §­êng");
+    assert_eq!(encode("Việt Đường", Charset::Viqr), "Vie^.t DDu+o+`ng");
+    assert_eq!(convert("Vieät Nam ñeïp", None, Charset::Unicode, Case::Upper, false), "VIỆT NAM ĐẸP");
+    assert_eq!(convert("Đường Thủy", Some(Charset::Unicode), Charset::Unicode, Case::Keep, true), "Duong Thuy");
+    assert_eq!(recase("xin CHÀO bạn. tôi là an", Case::Sentence), "Xin chào bạn. Tôi là an");
+    assert_eq!(recase("nguyễn VĂN an", Case::Title), "Nguyễn Văn An");
+}
+trait MinEq { fn min_eq(self) -> Charset; }
+/// NCR thập phân và thập lục phân giải mã giống nhau.
+impl MinEq for Charset { fn min_eq(self) -> Charset { if self == Charset::NcrHex { Charset::NcrDec } else { self } } }
+/// Gõ thẳng ra bảng mã cũ: giải mã lại phải được đúng chữ, kể cả khi xóa lùi.
+#[test]
+fn typing_in_every_charset() {
+    let keys = "Vieetj Nam ddaats nuwowcs vn \u{8}  nguowif\u{8}\u{8}wif khoong text tieesng ";
+    let want = ty(Options::default(), keys);
+    for (cs, _, n) in Charset::ALL {
+        let mut e = Engine::new(Options { charset: cs, ..Default::default() });
+        e.table = MacroTable::parse("vn=Việt Nam");
+        let mut o = vec![];
+        feed(&mut e, &mut o, keys);
+        assert_eq!(charset::decode(&o.iter().collect::<String>(), cs), want, "{n}");
+    }
+}
+#[test]
+fn random_keys_every_option() {
+    let mut s: u64 = 7;
+    let keys = b"aaeeoouuiywsfrxjzddnnghtcmpqvklAWO[]./'1689 \x08\x08";
+    for round in 0..16_000usize {
+        let k: String = (0..14).map(|_| { s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            keys[(s >> 33) as usize % keys.len()] as char }).collect();
+        let b = |i: usize| round >> i & 1 == 1;
+        let mut e = Engine::new(Options { keymap: Method::LIST[round % 7].0.keymap(), charset: Charset::ALL[round / 7 % 10].0,
+            shorthand: b(0), quick_consonants: b(1), quick_start: b(2), quick_end: b(3), auto_cap: b(4), double_space: b(5),
+            brackets: b(6), spell: !b(7), free_marking: !b(8), loose_initials: b(9), ..Default::default() });
+        e.table = MacroTable::parse("a/o=xin chào\nd=đường\n");
+        let mut o = vec![];
+        for c in k.chars() {
+            // Backspace lên chữ nhiều ký tự vẫn phải khớp.
+            feed(&mut e, &mut o, &c.to_string());
+            let shown: String = o.iter().collect();
+            assert!(shown.ends_with(&e.shown()), "{k:?} {:?}: {shown} / {}", e.opt, e.shown());
+        }
+    }
+}
+
+/// Các ví dụ trong bài "Tốc ký chữ Việt" của Trần Tư Bình, gõ bằng VNI.
+#[test]
+fn shorthand_reference() {
+    let mut bad = vec![];
+    for (k, w) in [("nga8d", "ngoắt"), ("nga8d5", "ngoặt"), ("ha8s5", "hoặc"), ("nga8s", "ngoắc"), ("xa8l", "xoăn"), ("ka8v", "khoăm"), ("ha8z4", "hoẵng"), ("ka8z1", "khoắng"), ("ka6d", "khuất"), ("la6d5", "luật"), ("ka6l", "khuân"), ("ta6l2", "tuần"), ("ba6g", "bâng"), ("ka6z", "khuâng"), ("koa3", "khỏa"), ("ked", "khoét"), ("loe2", "lòe"), ("led5", "loẹt"), ("hel", "hoen"), ("ngev", "ngoem"), ("ngev1", "ngoém"), ("ngew3", "ngoẻo"), ("fid5", "phiệt"), ("id", "yết"), ("kid", "khiết"), ("zid5", "diệt"), ("kif", "khiếp"), ("ngif5", "nghiệp"), ("zif5", "diệp"), ("tis", "tiếc"), ("vis5", "việc"), ("fil", "phiên"), ("il1", "yến"), ("qil", "quyên"), ("til2", "tiền"), ("fiv1", "phiếm"), ("iv3", "yểm"), ("ngiv", "nghiêm"), ("iz", "yêng"), ("jiz1", "giếng"), ("ngiz", "nghiêng"), ("fiw1", "phiếu"), ("iw1", "yếu"), ("nhiw2", "nhiều"), ("kod", "khoát"), ("lod5", "loạt"), ("ngof", "ngoáp"), ("kos", "khoác"), ("tos5", "toạc"), ("hol2", "hoàn"), ("tol2", "toàn"), ("kol", "khoan"), ("ngov5", "ngoạm"), ("hoz2", "hoàng"), ("koz3", "khoảng"), ("koj1", "khoái"), ("ngoj2", "ngoài"), ("laj", "loay"), ("haj", "hoay"), ("ngow", "ngoao"), ("ho7d5", "huợt"), ("ho7l4", "huỡn"), ("nud", "nuốt"), ("rud5", "ruột"), ("cus", "cuốc"), ("thus5", "thuộc"), ("kul", "khuôn"), ("lul", "luôn"), ("mul1", "muốn"), ("luv5", "luộm"), ("thuv5", "thuộm"), ("nhuv1", "nhuốm"), ("uz1", "uống"), ("cuj1", "cuối"), ("lu7d", "lướt"), ("lu7d5", "lượt"), ("cu7f", "cướp"), ("fu7s", "phước"), ("zu7s5", "dược"), ("lu7l5", "lượn"), ("bu7v", "bươm"), ("bu7v1", "bướm"), ("fu7z", "phương"), ("gu7z", "gương"), ("tu7j", "tươi"), ("cu7j2", "cười"), ("ru7w5", "rượu"), ("kyd", "khuyết"), ("tyd", "tuyết"), ("tyd5", "tuyệt"), ("kyl", "khuyên"), ("lyl1", "luyến")] {
+        let o = Options { shorthand: true, keymap: Method::Vni.keymap(), ..Default::default() };
+        let got = ty(o, &format!("{k} "));
+        if got.trim_end() != w { bad.push(format!("{k}: {got}!= {w}")); }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

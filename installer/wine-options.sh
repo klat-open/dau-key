@@ -1,0 +1,28 @@
+#!/bin/bash
+# Thử các tùy chọn bằng Wine: wine-options.sh <x64|x86> <số màn hình>
+A=$1; D=:$2; cd "$(dirname "$0")/.."
+T=$([ $A = x64 ] && echo x86_64 || echo i686)-pc-windows-gnu; K=/tmp/dko-$A; P=${3:-/tmp/wine-$A}
+W="env -i HOME=/root PATH=$PATH LANG=C.UTF-8 WINEPREFIX=$P DISPLAY=$D WINEDEBUG=-all WINEDLLOVERRIDES=mscoree,mshtml="
+rm -rf $K; mkdir $K; cp target/$T/release/daukey{,-test}.exe $K; cd $K
+(Xvfb $D -screen 0 1024x768x24 >/dev/null 2>&1 &); sleep 1
+[ -e $P/system.reg ] || timeout 60 $W wine wineboot -i >/dev/null 2>&1
+# <dòng cấu hình, cách nhau bằng ;> rồi tham số của daukey-test
+go() {
+  printf "hien_bang=0\n${1//;/\\n}\n" > daukey.ini; shift
+  $W wine daukey.exe >/dev/null 2>&1 & sleep 1.5
+  timeout 30 $W wine daukey-test.exe "$@" 2>/dev/null
+  $W wine taskkill /im daukey.exe >/dev/null 2>&1; wait
+}
+go "toc_ky=1" go "fair laf uggs cuiis nguwiif tilf dduwggf " "phải là uống cuối người tiền đường"
+go "toc_ky=1;kieu_go=vni" go "ngu7j2 fu7z vis5 " "người phương việc"
+go "kieu_go=viqr" go "tie^'ng Vie^.t (ho?i) " "tiếng Việt (hỏi)"
+go "kieu_go=rieng;kieu_rieng=q=sac v=nang a=mu_a" go "aaqm taqp aap avn " "ấm táp âp ạn"
+go "bang_ma=vni" go "Vieetj Nam nguwowif<<owif " "Vieät Nam ngöôøi"
+go "bang_ma=tcvn3" go "Vieetj Nam " "ViÖt Nam"
+go "hoa_dau_cau=1;cach_doi=1" go "chaof.  banj  tooi " "chào.  Bạn. Tôi"
+go "dung_clipboard=1" go "tieengs vieetj vn " "tiếng việt Việt Nam"
+go "" go "test vn/ko tieengs " "test Việt Nam/không tiếng"
+go "" vung-chon F9 "Vieät Nam ñeïp" "Việt Nam đẹp"
+go "phim_chu_hoa=Ctrl+Shift+F8" vung-chon F8 "tiếng Việt" "TIẾNG VIỆT"
+go "phim_go_lai=Ctrl+Shift+F8" vung-chon F8 "tieengs Vieetj" "tiếng Việt"
+go "phim_bo_dau=Ctrl+Shift+F8" vung-chon F8 "tiếng Việt" "tieng Viet"

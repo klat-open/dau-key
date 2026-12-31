@@ -1,6 +1,6 @@
 # Đặc tả Dấu Key
 
-Dấu Key là bộ gõ tiếng Việt mã nguồn mở, thay cho UniKey, EVKey, GoTiengViet và Vietkey. Tài liệu này nêu sản phẩm phải làm gì và phần nào đã có.
+Dấu Key là bộ gõ tiếng Việt mã nguồn mở, thay cho UniKey, EVKey, Ngó Sen, GoTiengViet và VietKey. Tài liệu này nêu sản phẩm phải làm gì và phần nào đã có.
 
 - Cập nhật: 31/12/2026
 - Giấy phép: MIT
@@ -18,7 +18,7 @@ Chưa mục nào được kiểm chứng trên Windows thật.
 
 | Mã | Yêu cầu | Trạng thái |
 | --- | --- | --- |
-| R1 | Đủ tính năng của EVKey | Một phần |
+| R1 | Tổng hợp đủ tính năng của UniKey, EVKey, Ngó Sen, GoTiengViet và VietKey, gồm cả tốc ký | Một phần, xem mục 14 |
 | R2 | Gõ đúng trên Excel, trình duyệt phổ biến, JetBrains, trình soạn mã, Google Docs, Microsoft Office, Adobe | Chưa kiểm chứng |
 | R3 | Chạy trên Windows, macOS, Linux; x86, x64, ARM | Một phần: Windows x64 và x86 |
 | R4 | Hỗ trợ nhiều phiên bản hệ điều hành nhất có thể, gồm cả Windows 7 và 8 | Một phần |
@@ -30,6 +30,7 @@ Chưa mục nào được kiểm chứng trên Windows thật.
 | R10 | Bộ cài cho chọn mọi người dùng hoặc chỉ người dùng hiện tại | Có trên Windows |
 | R11 | Biểu tượng chế độ gõ cạnh đồng hồ, bấm để đổi chế độ | Một phần: đã viết cho Windows |
 | R12 | Mọi phím tắt đổi được, không trùng nhau giữa các chức năng | Có |
+| R13 | Có cửa sổ bảng điều khiển để tùy chỉnh | Có trên Windows |
 
 ## 2. Nền tảng
 
@@ -40,7 +41,7 @@ Chưa mục nào được kiểm chứng trên Windows thật.
 | macOS | Phiên bản thấp nhất sẽ chốt ở giai đoạn 3 | x64, ARM64 | Chưa |
 | Linux | Ubuntu, Kubuntu, CentOS Stream 9 và 10 | x64, ARM64 | Chưa |
 
-Bản Windows không dùng thư viện chuẩn của Rust, vì thư viện đó đòi Windows 10. Tệp chạy chỉ dùng các DLL có sẵn từ Windows 7: `user32`, `kernel32`, `gdi32`, `shell32`, `advapi32`, `msvcrt`.
+Bản Windows không dùng thư viện chuẩn của Rust, vì thư viện đó đòi Windows 10. Tệp chạy chỉ dùng các DLL có sẵn từ Windows 7: `user32`, `kernel32`, `gdi32`, `shell32`, `advapi32`, `comctl32`, `comdlg32`, `msvcrt`.
 
 ## 3. Kiến trúc
 
@@ -52,20 +53,22 @@ phím ──> lớp hệ điều hành ──> lõi (core) ──> Action ──
 
 | Thành phần | Thư mục | Nhiệm vụ |
 | --- | --- | --- |
-| Lõi | `core/` | Kiểu gõ, bỏ dấu, chính tả, gõ tắt, quy tắc phím tắt. Không gọi API hệ điều hành |
-| Windows | `win/` | Hook bàn phím, đưa chữ, biểu tượng, cửa sổ phím tắt, phát hiện bộ gõ khác |
+| Lõi | `core/` | Kiểu gõ, bỏ dấu, chính tả, gõ tắt, tốc ký, bảng mã, chuyển mã, quy tắc phím tắt. Không gọi API hệ điều hành |
+| Windows | `win/` | Hook bàn phím, đưa chữ, biểu tượng, bảng điều khiển, chuyển mã vùng chọn, phát hiện bộ gõ khác |
 | Công cụ gõ thử | `win/src/bin/test.rs` | Gõ văn bản mẫu vào ứng dụng rồi đếm ký tự sai |
 | Bộ cài | `installer/` | Kịch bản NSIS và kịch bản kiểm thử |
 
 ### 3.1 Giao tiếp với lõi
 
-Lớp hệ điều hành gọi bốn hàm và áp dụng kết quả.
+Lớp hệ điều hành gọi các hàm sau và áp dụng kết quả.
 
 | Hàm | Khi nào gọi |
 | --- | --- |
 | `key(c)` | Chữ hoặc số |
-| `word_break(undoable)` | Dấu cách, Enter, Tab, dấu câu |
+| `punct(c)` | Dấu câu. Nếu kiểu gõ không dùng phím này, gọi tiếp `word_break` |
+| `word_break(c)` | Dấu cách, Enter, Tab, dấu câu |
 | `backspace()` | Phím Backspace |
+| `restore_raw()` | Phím tắt "trả từ về phím đã gõ" |
 | `reset()` | Bấm chuột, đổi cửa sổ, phím mũi tên, tổ hợp có Ctrl, Alt, Win |
 
 Kết quả là một trong hai loại:
@@ -73,7 +76,7 @@ Kết quả là một trong hai loại:
 - `Pass`: để phím gốc đi tới ứng dụng.
 - `Replace { del, ins }`: giữ phím gốc lại, xóa `del` ký tự, chèn `ins`. Với phím ngắt từ, lớp hệ điều hành gửi lại phím đó sau khi chèn.
 
-Bất biến: sau mỗi phím, chữ lõi đang nhớ phải trùng với phần cuối của chữ trong ứng dụng.
+Bất biến: sau mỗi phím, chữ lõi đang nhớ, sau khi mã hóa theo bảng mã đang chọn, phải trùng với phần cuối của chữ trong ứng dụng.
 
 ## 4. Quy tắc gõ
 
@@ -88,7 +91,11 @@ Bất biến: sau mỗi phím, chữ lõi đang nhớ phải trùng với phần
 | ă | `aw` | `a8` |
 | đ | `dd` | `d9` |
 
-VIQR, Simple Telex và kiểu gõ tự định nghĩa: chưa có.
+Có tám kiểu gõ: Telex, Telex đơn giản (`w` không đứng riêng thành ư), VNI, VIQR, Telex + VNI, Telex + VNI + VIQR, Microsoft / TCVN 6064 và Tự định nghĩa.
+
+Kiểu tự định nghĩa gán phím cho 22 tác dụng. Một phím chỉ có một tác dụng; một tác dụng có thể có nhiều phím.
+
+Với VIQR, dấu `\` giữ nguyên phím sau nó, ví dụ `ban\.` cho "ban.".
 
 ### 4.2 Bỏ dấu
 
@@ -104,19 +111,69 @@ VIQR, Simple Telex và kiểu gõ tự định nghĩa: chưa có.
 
 Khi kết thúc từ, nếu từ không phải âm tiết tiếng Việt thì trả lại đúng các phím đã gõ. Ví dụ `text` giữ là "text", `windows` giữ là "windows". Từ không có nguyên âm như "đc", "đt" không bị khôi phục.
 
-Giới hạn đã biết: một từ tiếng Anh tình cờ thành âm tiết hợp lệ vẫn bị đổi. Ví dụ `test` cho "tét".
+Một số từ tiếng Anh tình cờ thành âm tiết hợp lệ, ví dụ `test` cho "tét". Các từ này nằm trong danh sách giữ nguyên, có sẵn 196 từ và sửa được trong bảng điều khiển. Những từ trùng với chữ Việt hay dùng (`his`, `list`, `nest`) không có trong danh sách mặc định.
+
+Phím "trả từ về phím đã gõ" (mặc định Ctrl+Alt) đổi ngay từ đang gõ về đúng các phím đã nhấn.
+
+### 4.4 Tùy chọn khác
+
+| Tùy chọn | Mặc định | Ví dụ |
+| --- | --- | --- |
+| Kiểm tra chính tả khi bỏ dấu | Bật | Tắt thì mọi từ có nguyên âm đều bỏ dấu được |
+| Gõ dấu ở vị trí bất kỳ | Bật | Tắt thì dấu mũ, móc phải gõ ngay sau chữ |
+| Phím `[` `]` thành ơ, ư | Tắt | `t]f` cho "từ" |
+| Chấp nhận f, j, w, z và cụm phụ âm trong tên riêng | Tắt | `kroong` cho "krông" |
+| Tự viết hoa đầu câu | Tắt | |
+| Hai dấu cách thành dấu chấm | Tắt | |
+
+### 4.5 Tốc ký
+
+Tốc ký là gõ rút gọn từng phần của âm tiết theo quy tắc, chữ đầy đủ hiện ra ngay. Nó khác gõ tắt, vốn tra từng chữ viết tắt trong bảng.
+
+Quy tắc dựa trên bài ["Tốc ký chữ Việt" của Trần Tư Bình](https://chuvietnhanh.sourceforge.net/TocKyChuViet_%5BBaiCoThemHinhBang%5D.pdf). GoTiengViet có một phần các quy tắc này; bài trên được tích hợp đủ trong WinVNKey. Trong tài liệu đọc được về UniKey, EVKey và VietKey không thấy tính năng cùng loại.
+
+| Phần | Quy tắc |
+| --- | --- |
+| Phụ âm đầu | `f` ph, `j` gi, `z` d, `k` kh, `q` qu, `w` qu; `g` `ng` `c` trước e, ê, i thành gh, ngh, k |
+| Phụ âm cuối | `g` ng, `h` nh, `k` ch |
+| Vần c, ch, p, t | Tự có dấu sắc nếu chưa gõ dấu |
+| Nguyên âm ghép | ă thay oă, â thay uâ, e thay oe, i thay iê/yê, o thay oa, ơ thay uơ, u thay uô, ư thay ươ, y thay uyê |
+
+Vần ghép có hai cách gõ chữ cuối:
+
+| Chữ cuối | Mã một phím | Gõ đôi | Ví dụ |
+| --- | --- | --- | --- |
+| t, n, m | `d`, `l`, `v` | | `tilf` tiền, `luwdj` lượt, `buwv` bươm |
+| p | `f` (VNI) | `pp` | `ngippj` nghiệp |
+| c | `s` (VNI) | `cc` | `ticc` tiếc |
+| ng | `z` (VNI) | `gg` | `phuwgg` phương |
+| i, y | `j` (VNI) | `ii`, `yy` | `nguwiif` người, `layy` loay |
+| o, u | `w` (VNI) | `uu` | `nhiuuf` nhiều |
+
+Mã `f` `s` `z` `j` `w` chỉ dùng được ở kiểu gõ không lấy các phím này làm dấu, như VNI. Cách gõ đôi là bổ sung của Dấu Key để dùng với Telex.
+
+Khác với bài gốc: `d` vẫn là d (không thay đ), "i" không thay "y", và vần uây phải gõ `aayy` hoặc `a6j` vì "ây" cũng là một vần.
+
+Khi bật tốc ký, nhiều từ tiếng Anh ngắn thành chữ Việt (`mid` thành "miết"), nên tính năng này mặc định tắt và có phím tắt để bật nhanh. Có thể chỉ bật riêng phụ âm đầu, phụ âm cuối hoặc tự thêm dấu sắc.
+
+### 4.6 Bảng mã
+
+Gõ thẳng và chuyển đổi được mười bảng mã: Unicode, Unicode tổ hợp (CP 1258), TCVN3 (ABC), VNI Windows, VIQR, VISCII, UTF-8 Literal, NCR thập phân, NCR thập lục phân, chuỗi C.
+
+TCVN3 dùng chung mã cho chữ hoa và chữ thường có dấu thanh, nên "Ờ" chuyển sang rồi chuyển về sẽ thành "ờ". Đây là giới hạn của bảng mã.
 
 ## 5. Gõ tắt
 
-Bảng gõ tắt nằm trong `gotat.txt`, mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`. Dòng bắt đầu bằng `;` hoặc `#` là chú thích; `\n` trong nội dung là xuống dòng.
+Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển hoặc bằng tay. Mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`; `\n` trong nội dung là xuống dòng. Nhập được tệp gõ tắt dạng `viết tắt:nội dung` của UniKey. Tệp `vknt.aut` của VietKey chưa đọc được.
 
 1. Chữ bung ra khi gõ dấu cách, Enter, Tab hoặc dấu câu. Phím đó được gửi sau khi chữ đã thay xong, trong cùng một lần gửi.
-2. `vn`, `Vn`, `VN` cho ra nguyên văn, hoa chữ đầu, hoa toàn bộ.
+2. `vn`, `Vn`, `VN` cho ra nguyên văn, hoa chữ đầu, hoa toàn bộ. Tắt được.
 3. Backspace ngay sau khi bung sẽ trả lại chữ viết tắt. Không áp dụng khi phím ngắt là Enter hoặc Tab.
-4. Gõ tắt vẫn hoạt động khi tắt tiếng Việt.
-5. Gõ tắt phụ âm là tùy chọn riêng, mặc định tắt: `cc`→ch, `gg`→gi, `kk`→kh, `nn`→ng, `pp`→ph, `qq`→qu, `tt`→th.
+4. Gõ tắt hoạt động cả khi tắt tiếng Việt. Tắt được.
+5. Chữ viết tắt được chứa dấu câu, ví dụ `n/c`, `#dc`, trừ dấu cách, `=` và `:`.
+6. Gõ đôi phụ âm là tùy chọn riêng, mặc định tắt: `cc`→ch, `gg`→gi, `kk`→kh, `nn`→ng, `pp`→ph, `qq`→qu, `tt`→th.
 
-Mục tiêu: tra bảng 10.000 mục dưới 1 ms (chưa đo). Cửa sổ sửa bảng, nhập bảng của UniKey và EVKey, gõ tắt theo ứng dụng: chưa có.
+Mục tiêu: tra bảng 10.000 mục dưới 1 ms (chưa đo). Gõ tắt riêng theo ứng dụng: chưa có.
 
 ## 6. Đưa chữ vào ứng dụng trên Windows
 
@@ -125,7 +182,7 @@ Mục tiêu: tra bảng 10.000 mục dưới 1 ms (chưa đo). Cửa sổ sửa 
 | Gửi gộp: phím xóa và chữ mới trong một lần `SendInput` | Mặc định | Có |
 | Hủy gợi ý: chèn ký tự tạm U+202F để bỏ phần gợi ý đang bôi đen, rồi xóa cả ký tự tạm | Ứng dụng có tự điền, như Excel và trình duyệt | Có |
 | TSF | Ứng dụng quyền Admin, ứng dụng không nhận phím giả lập | Chưa |
-| Clipboard | Nội dung dài | Chưa |
+| Clipboard | Tùy chọn, cho ứng dụng không nhận chữ gửi trực tiếp. Bỏ qua khi clipboard đang giữ ảnh hoặc tệp | Có |
 
 Quy tắc:
 
@@ -137,31 +194,59 @@ Danh sách ứng dụng dùng cách hủy gợi ý nằm ở khóa `ung_dung_goi
 
 ## 7. Giao diện
 
-### 7.1 Biểu tượng cạnh đồng hồ
+### 7.1 Bảng điều khiển
+
+Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh; riêng tên các tác dụng ở thẻ "Kiểu gõ riêng" chỉ có tiếng Việt.
+
+| Thẻ | Nội dung |
+| --- | --- |
+| Gõ chữ | Kiểu gõ, bảng mã, chính tả, vị trí dấu, danh sách từ giữ nguyên |
+| Gõ tắt | Thêm, sửa, xóa, nhập và xuất bảng gõ tắt |
+| Tốc ký | Bật toàn bộ hoặc từng phần, bảng quy tắc, ô gõ thử |
+| Phím tắt | 18 chức năng; phím trùng bị từ chối |
+| Ứng dụng | Nhớ Anh/Việt theo ứng dụng, loại trừ, hủy gợi ý, gửi qua clipboard |
+| Chuyển mã | Chuyển đoạn chữ, clipboard hoặc tệp .txt; đổi chữ hoa, chữ thường, bỏ dấu; tự nhận biết bảng mã nguồn |
+| Kiểu gõ riêng | Gán phím cho 22 tác dụng |
+| Hệ thống | Khởi động cùng Windows, âm báo, ngôn ngữ, quyền quản trị, kiểm tra bộ gõ khác, đặt lại mặc định |
+
+### 7.2 Biểu tượng cạnh đồng hồ
 
 - Hình phím bàn phím: "V" trắng với dấu sắc vàng trên nền đỏ là tiếng Việt, "E" trắng trên nền xanh là tiếng Anh.
 - Biểu tượng ứng dụng là phím đỏ có chữ "ấ". Nguồn vẽ: `win/icons/make.py`.
 - Có cỡ 16, 20, 24 và 32 điểm ảnh, chọn theo độ phân giải màn hình.
 - Tự hiện lại khi Explorer khởi động lại.
-- Bấm chuột trái: đổi Anh/Việt. Bấm chuột phải: mở menu.
-- Menu gồm: gõ tiếng Việt, Telex, VNI, gõ tắt, gõ tắt phụ âm, sửa bảng gõ tắt, phím tắt, nạp lại cấu hình, đặt dấu kiểu mới, khởi động cùng Windows, thoát.
+- Bấm chuột trái: đổi Anh/Việt. Bấm đúp: mở bảng điều khiển. Bấm chuột phải: mở menu nhanh gồm kiểu gõ, bảng mã, gõ tắt, tốc ký, chuyển mã, khởi động cùng Windows, thoát.
 
-### 7.2 Phím tắt
+### 7.3 Phím tắt
 
 | Chức năng | Mặc định | Khóa cấu hình |
 | --- | --- | --- |
 | Chuyển Anh/Việt | Ctrl+Shift | `phim_anh_viet` |
-| Chuyển Telex/VNI | Chưa đặt | `phim_kieu_go` |
+| Đổi kiểu gõ | Chưa đặt | `phim_kieu_go` |
 | Bật/tắt gõ tắt | Chưa đặt | `phim_go_tat` |
-| Bật/tắt bộ gõ cho ứng dụng đang mở | Chưa đặt | `phim_loai_tru` |
+| Loại trừ ứng dụng đang mở | Chưa đặt | `phim_loai_tru` |
 | Mở bảng gõ tắt | Chưa đặt | `phim_sua_go_tat` |
+| Mở bảng điều khiển | Chưa đặt | `phim_bang` |
+| Mở công cụ chuyển mã | Ctrl+Shift+F6 | `phim_mo_chuyen_ma` |
+| Chuyển mã vùng chọn | Ctrl+Shift+F9 | `phim_chuyen_ma` |
+| Trả từ về phím đã gõ | Ctrl+Alt | `phim_khoi_phuc` |
+| Đổi bảng mã | Chưa đặt | `phim_bang_ma` |
+| Dùng bảng mã Unicode | Chưa đặt | `phim_unicode` |
+| Dùng bảng mã TCVN3 | Chưa đặt | `phim_tcvn3` |
+| Dùng bảng mã VNI | Chưa đặt | `phim_vni` |
+| Bật/tắt tốc ký | Chưa đặt | `phim_toc_ky` |
+| Vùng chọn: CHỮ HOA | Chưa đặt | `phim_chu_hoa` |
+| Vùng chọn: chữ thường | Chưa đặt | `phim_chu_thuong` |
+| Vùng chọn: bỏ dấu | Chưa đặt | `phim_bo_dau` |
+| Vùng chọn: gõ lại có dấu | Chưa đặt | `phim_go_lai` |
 
 1. Phím đang dùng cho chức năng khác thì bị từ chối, kèm tên chức năng đó.
 2. Phím tắt phải có Ctrl, Alt hoặc Win, hoặc là F1 đến F12. Tổ hợp chỉ gồm phím bổ trợ phải có ít nhất hai phím.
 3. Tổ hợp chỉ gồm phím bổ trợ kích hoạt khi nhả phím, và chỉ khi chưa bấm phím hay chuột nào khác. Vì vậy Ctrl+Shift+T không làm đổi chế độ gõ.
 4. Nếu tệp cấu hình bị sửa tay thành trùng, chức năng đứng trước giữ phím.
+5. Các chức năng "vùng chọn" chép vùng đang chọn, đổi rồi dán lại, sau đó trả lại nội dung clipboard cũ. "Gõ lại có dấu" đổi `tieengs Vieetj` thành "tiếng Việt".
 
-### 7.3 Bộ gõ khác đang chạy
+### 7.4 Bộ gõ khác đang chạy
 
 Khi khởi động, Dấu Key tìm UniKey, EVKey, OpenKey, GoTiengViet, Vietkey, WinVNKey và Ngó Sen theo tên tệp chạy. Danh sách tên tệp cần đối chiếu với bản thật của từng bộ gõ.
 
@@ -177,16 +262,39 @@ Khi khởi động, Dấu Key tìm UniKey, EVKey, OpenKey, GoTiengViet, Vietkey,
 | Portable | Cùng thư mục với `daukey.exe` |
 | Cài đặt | `%APPDATA%\DauKey`, riêng cho từng người dùng |
 
-| Khóa trong `daukey.ini` | Giá trị | Mặc định |
+| Khóa trong `daukey.ini` | Ý nghĩa | Mặc định |
 | --- | --- | --- |
-| `kieu_go` | `telex`, `vni` | `telex` |
-| `tieng_viet` | 0, 1 | 1 |
-| `dau_kieu_moi` | 0, 1 | 0 |
-| `khoi_phuc_tu_sai` | 0, 1 | 1 |
-| `go_tat` | 0, 1 | 1 |
-| `go_tat_phu_am` | 0, 1 | 0 |
-| `ung_dung_goi_y` | Tên tệp chạy, cách nhau bằng dấu cách | Xem mục 6 |
-| `ung_dung_loai_tru` | Tên tệp chạy, cách nhau bằng dấu cách | Trống |
+| `kieu_go` | `telex`, `telex_don_gian`, `vni`, `viqr`, `telex_vni`, `tat_ca`, `tcvn`, `rieng` | `telex` |
+| `bang_ma` | `unicode`, `to_hop`, `tcvn3`, `vni`, `viqr`, `viscii`, `utf8`, `ncr`, `ncr_hex`, `c` | `unicode` |
+| `kieu_rieng` | Kiểu gõ riêng, dạng `phím=tác dụng` | Như Telex |
+| `tieng_viet` | Gõ tiếng Việt | 1 |
+| `dau_kieu_moi` | Đặt dấu kiểu mới (hoà, thuý) | 0 |
+| `kiem_tra_chinh_ta` | Kiểm tra chính tả khi bỏ dấu | 1 |
+| `khoi_phuc_tu_sai` | Tự trả lại phím gốc với từ sai | 1 |
+| `go_tu_do` | Gõ dấu ở vị trí bất kỳ trong từ | 1 |
+| `phu_am_la` | Chấp nhận f j w z và tên riêng (Krông, Pleiku) | 0 |
+| `phim_ngoac` | Dùng phím [ ] để gõ ơ ư | 0 |
+| `giu_tu` | Giữ nguyên các từ sau (cách nhau bằng dấu cách) | 1 |
+| `hoa_dau_cau` | Tự viết hoa đầu câu | 0 |
+| `cach_doi` | Hai dấu cách thành dấu chấm | 0 |
+| `go_tat` | Bật gõ tắt | 1 |
+| `go_tat_khi_tat` | Gõ tắt cả khi đang gõ tiếng Anh | 1 |
+| `go_tat_hoa` | Viết hoa theo chữ viết tắt (Vn, VN) | 1 |
+| `toc_ky` | Bật tốc ký | 0 |
+| `tat_dau` | Chỉ phụ âm đầu: f = ph, j = gi, w = qu | 0 |
+| `tat_cuoi` | Chỉ phụ âm cuối: g = ng, h = nh, k = ch | 0 |
+| `tu_them_sac` | Tự thêm dấu sắc cho vần c, ch, p, t (viêt = viết) | 0 |
+| `go_tat_phu_am` | Gõ đôi phụ âm: cc = ch, kk = kh, nn = ng, tt = th... | 0 |
+| `nho_theo_ung_dung` | Nhớ chế độ Anh/Việt riêng cho từng ứng dụng | 0 |
+| `dung_clipboard` | Gửi chữ qua clipboard (chậm hơn, chỉ dùng khi ứng dụng không nhận chữ) | 0 |
+| `hien_bang` | Hiện bảng điều khiển khi mở Dấu Key | 1 |
+| `tieng_bip` | Phát âm báo khi đổi Anh/Việt | 0 |
+| `english` | English interface | 0 |
+| `chuyen_bo_dau` | Bỏ dấu | 0 |
+| `tu_giu_nguyen` | Danh sách từ giữ nguyên | 196 từ |
+| `ung_dung_goi_y` | Ứng dụng cần hủy gợi ý | Xem mục 6 |
+| `ung_dung_loai_tru` | Ứng dụng không gõ tiếng Việt | Trống |
+| `chuyen_tu`, `chuyen_sang`, `chuyen_chu` | Lựa chọn gần nhất của công cụ chuyển mã | 0 |
 
 Tệp cấu hình được ghi ra tệp tạm rồi thay thế, để mất điện giữa chừng không làm hỏng tệp cũ.
 
@@ -200,10 +308,10 @@ Tệp cấu hình được ghi ra tệp tạm rồi thay thế, để mất đi�
 
 | Tệp | x64 | x86 |
 | --- | --- | --- |
-| `daukey.exe` | 124 KB | 127 KB |
-| Portable (zip) | 59 KB | 64 KB |
-| Bộ cài | 201 KB | 206 KB |
-| Sau khi cài | 251 KB | 254 KB |
+| Portable một tệp | 207 KB | 201 KB |
+| Portable (zip) | 106 KB | 111 KB |
+| Bộ cài | 245 KB | 249 KB |
+| Sau khi cài | 337 KB | 333 KB |
 
 Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đầu.
 
@@ -218,9 +326,12 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 
 | Tầng | Nội dung | Kết quả ngày 31/12/2026 |
 | --- | --- | --- |
-| Lõi | 8 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu và 20.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
+| Lõi | 20 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười bảng mã, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
+| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn | 13 phép thử, sai 0 |
+| Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ | Đạt |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
+| Chưa thử | Nhớ Anh/Việt theo ứng dụng, chuyển tệp, chạy lại với quyền quản trị, nhập và xuất bảng gõ tắt bằng hộp chọn tệp | Đã viết |
 | Ứng dụng thật | Excel, Chrome, Google Docs, IntelliJ, VS Code, Word, Photoshop trên Windows 11 | Chưa chạy |
 | Linux | Ubuntu và bản phân phối khác trên máy ảo VMware | Để sau |
 
@@ -230,6 +341,7 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 VI_DIC=/usr/share/hunspell/vi_VN.dic cargo test -p daukey-core
 ./build.sh
 installer/wine-test.sh x64 11
+installer/wine-options.sh x64 11
 ```
 
 ## 12. Lộ trình
@@ -237,8 +349,8 @@ installer/wine-test.sh x64 11
 | Giai đoạn | Nội dung | Điều kiện để đi tiếp |
 | --- | --- | --- |
 | 0. Đo thử | Lõi, bản thử hook và TSF, công cụ gõ thử | Có bảng số ký tự sai trên ứng dụng thật, chốt cách đưa chữ mặc định |
-| 1. Windows alpha | VIQR, bảng mã TCVN3 và VNI, cửa sổ gõ tắt, hồ sơ ứng dụng | Dùng hằng ngày thay EVKey được |
-| 2. Windows beta | Đủ tính năng EVKey, TSF, ARM64, ký số | Đạt mục tiêu trên mọi ứng dụng Windows ưu tiên |
+| 1. Windows alpha (đang làm) | Bảng điều khiển, tốc ký, kiểu gõ, bảng mã, chuyển mã; sửa lỗi theo kết quả trên Windows 11 thật | Dùng hằng ngày thay EVKey được |
+| 2. Windows beta | Các mục "Chưa" ở mục 14, TSF, ARM64, ký số | Đạt mục tiêu trên mọi ứng dụng Windows ưu tiên |
 | 3. macOS | Event tap, InputMethodKit, bản universal | Đạt mục tiêu trên Office, trình duyệt, JetBrains, Adobe |
 | 4. Linux | IBus, Fcitx5, gói deb, rpm, tar.gz | Đạt mục tiêu trên Ubuntu, Kubuntu, CentOS Stream |
 | 5. Bản 1.0 | Tự cập nhật, tài liệu | Không còn lỗi mất chữ đã biết |
@@ -248,4 +360,69 @@ installer/wine-test.sh x64 11
 - Kết quả gõ thử trên Windows 11 thật.
 - Chạy thử trên Windows 7 và 8.
 - Phiên bản macOS thấp nhất.
-- Đối chiếu tính năng với cửa sổ cài đặt của bản EVKey mới nhất.
+- Đối chiếu tính năng với cửa sổ cài đặt của bản EVKey và VietKey mới nhất, vì hai bộ gõ này có ít tài liệu công khai.
+
+## 14. Đối chiếu với năm bộ gõ
+
+Bảng tổng hợp từ tài liệu công khai của từng bộ gõ, đọc ngày 31/12/2026. "●" là tài liệu có nêu. Ô trống nghĩa là không thấy nêu, không có nghĩa chắc chắn là không có. Trạng thái của Dấu Key tính cho bản Windows.
+
+| Tính năng | UniKey | EVKey | Ngó Sen | GoTiengViet | VietKey | Dấu Key |
+| --- | :-: | :-: | :-: | :-: | :-: | --- |
+| Telex, VNI | ● | ● | ● | ● | ● | Có |
+| VIQR | ● | | | ● | ● | Có |
+| Gõ lẫn Telex và VNI | | | ● | ● | | Có |
+| Kiểu Microsoft / TCVN 6064 | | | | ● | ● | Có |
+| Kiểu gõ tự định nghĩa | ● | | ● | ● | | Có |
+| VNI bàn phím tiếng Pháp; VNU, VNA, VNSea, BKtpHCM | | | | ● | ● | Chưa; gán được bằng kiểu gõ riêng khi phím nằm trên bàn phím US |
+| Đặt dấu kiểu cũ và mới | ● | | ● | | | Có |
+| Gõ tự do | ● | | | | | Có |
+| Kiểm tra chính tả, trả lại từ sai | ● | | ● | ● | ● | Có |
+| Phím trả từ về phím đã gõ | | | ● | ● | | Có |
+| Giữ nguyên từ tiếng Anh | | | ● | | ● | Một phần: theo danh sách sửa được, không đoán theo ngữ cảnh |
+| `[` `]` thành ơ ư | ● | | ● | | | Có |
+| Viết hoa đầu câu, hai dấu cách thành dấu chấm | | | ● | | | Có |
+| Bảng gõ tắt, nhập và xuất | ● | ● | ● | ● | ● | Có |
+| Gõ tắt khi tắt tiếng Việt | ● | ● | ● | | | Có |
+| Gõ tắt phụ âm đầu và cuối | | | ● | ● | | Có |
+| Tự thêm dấu sắc vần c, ch, p, t | | | | ● | | Có |
+| Gõ tắt nguyên âm (`]` thành iê) | | | | ● | | Thay bằng vần ghép của tốc ký |
+| Tốc ký đủ vần | | | | | | Có, theo mục 4.5 |
+| Danh sách viết tắt chat có sẵn | | | ● | | | Chưa |
+| Nhiều tệp gõ tắt | | | | | ● | Một phần: nhập và xuất tệp |
+| Gợi ý từ | | | | ● | | Chưa |
+| Kiểm tra theo từ điển | | | | ● | | Chưa: hiện kiểm tra theo cấu tạo âm tiết |
+| Báo khi gõ sai chính tả | | | | | ● | Chưa |
+| Sửa lỗi trượt phím, đoán dấu, sửa hỏi ngã | | | ● | | | Chưa |
+| Học từ người dùng hay gõ | | | ● | | | Chưa |
+| Đổi dấu của từ đã gõ xong | | | ● | | | Một phần: gõ lại vùng chọn có dấu |
+| Bảng mã Unicode, TCVN3, VNI | ● | ● | ● | ● | ● | Có |
+| Unicode tổ hợp, CP 1258 | ● | | ● | | ● | Có |
+| VISCII | | | ● | | | Có |
+| UTF-8 Literal, NCR, chuỗi C | | | | | | Có |
+| Vietware, VPS, BK HCM, IBM CP-01129 | | | | ● | ● | Chưa: cần bảng mã đáng tin cậy để đối chiếu |
+| Chuyển mã clipboard | ● | | ● | ● | | Có |
+| Chuyển mã ngay tại vùng chọn | | | ● | | | Có |
+| Tự nhận biết bảng mã nguồn | | | | ● | | Có |
+| Đổi chữ hoa, chữ thường, bỏ dấu | ● | ● | ● | | | Có |
+| Chuyển tệp .txt | ● | | | | | Có |
+| Chuyển tệp .rtf, giữ định dạng khi chuyển clipboard | ● | | | | | Chưa |
+| Sửa lỗi gợi ý trên trình duyệt và Excel | | ● | ● | | | Có |
+| Gửi chữ qua clipboard | ● | ● | | ● | | Có |
+| Loại trừ ứng dụng | | ● | ● | | | Có |
+| Nhớ Anh/Việt theo ứng dụng | ● | | ● | ● | | Có |
+| Kiểu gõ, bảng mã riêng cho từng ứng dụng | | | ● | ● | | Chưa |
+| Ứng dụng Windows Store (Metro), màn hình khóa | | ● | ● | | | Chưa thử; màn hình khóa cần TSF |
+| Đổi mọi phím tắt | | ● | ● | ● | | Có |
+| Chuyển thêm bàn phím Pháp, Đức, Nga | | | | | ● | Chưa: Windows đã có sẵn chức năng này |
+| Âm báo khi chuyển | ● | | | | | Có |
+| Giao diện tiếng Việt và tiếng Anh | ● | | ● | ● | ● | Có |
+| Chạy với quyền quản trị | | ● | | | | Có, bấm nút mỗi lần cần |
+| Khởi động cùng Windows, bảng điều khiển khi mở | ● | ● | | ● | ● | Có |
+| Cảnh báo bộ gõ khác | | | ● | | | Có, kèm đóng an toàn |
+| Sao lưu và khôi phục | | | ● | | | Một phần: chép hai tệp cấu hình |
+| Kiểm tra bản mới | | | ● | | | Chưa |
+| Chế độ gạch chân, Vim, ký hiệu LaTeX | | | ● | | | Chưa |
+
+Ứng viên cho đợt sau, theo thứ tự đề xuất: cấu hình riêng cho từng ứng dụng, danh sách viết tắt có sẵn, gợi ý từ, sửa hỏi ngã, bảng mã VPS và BK HCM, chuyển tệp .rtf. Gợi ý từ và sửa lỗi cần dữ liệu từ, phải nén để giữ giới hạn 1 MB.
+
+Nguồn: [UniKey](https://viblo.asia/p/huong-dan-su-dung-unikeyntexe-toan-tap-giai-phau-chi-tiet-tung-thanh-phan-bA468W1BLKv), EVKey ([Quản Trị Mạng](https://quantrimang.com/cach-su-dung-bo-go-tieng-viet-evkey-149861), [FPT Shop](https://fptshop.com.vn/tin-tuc/danh-gia/evkey-la-gi-154870)), Ngó Sen ([Linux](https://github.com/ngosen/ngosen/blob/main/README.md), [Windows](https://github.com/ngosen/wingosen)), GoTiengViet ([Download.com.vn](https://download.com.vn/gotiengviet-11708), [FPT Shop](https://fptshop.com.vn/tin-tuc/thu-thuat/huong-dan-tai-va-cai-dat-gotiengviet-188549), [Chữ Việt Nhanh](https://chuvietnhanh.sourceforge.net/VietChuVietTrenAndroidPhoneTablet.htm)), VietKey ([CellphoneS](https://cellphones.com.vn/sforum/vietkey-la-gi-huong-dan-tai-va-su-dung-vietkey-2007-tren-pc), [Gõ Tiếng Việt](https://gotiengviet.com.vn/su-dung-tinh-nang-autocorrect-voi-vietkey-2000/)). Trang phát hành chính thức của EVKey trên GitHub chưa đọc được trong lần tra này.

@@ -26,6 +26,18 @@ pub type W = *const u16;
 pub type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
 pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
 
+#[repr(C)] pub struct TCITEM { pub mask: u32, pub state: u32, pub smask: u32, pub text: W, pub max: i32, pub image: i32, pub l: isize }
+#[repr(C)] pub struct NMHDR { pub from: H, pub id: usize, pub code: i32 }
+#[repr(C)] pub struct OPENFILENAME { pub size: u32, pub owner: H, pub inst: H, pub filter: W, pub cf: *mut u16, pub cfn: u32, pub fi: u32,
+    pub file: *mut u16, pub n: u32, pub title: *mut u16, pub nt: u32, pub dir: W, pub caption: W, pub flags: u32, pub fo: u16, pub fe: u16,
+    pub ext: W, pub data: isize, pub hook: usize, pub templ: W, pub r1: usize, pub r2: u32, pub ex: u32 }
+pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
+#[link(name = "comctl32")] extern "system" { pub fn InitCommonControls(); }
+#[link(name = "comdlg32")] extern "system" {
+    pub fn GetOpenFileNameW(o: *mut OPENFILENAME) -> i32;
+    pub fn GetSaveFileNameW(o: *mut OPENFILENAME) -> i32;
+}
+
 #[link(name = "user32")] extern "system" {
     pub fn SetWindowsHookExW(id: i32, f: HookProc, m: H, t: u32) -> H;
     pub fn UnhookWindowsHookEx(h: H) -> i32;
@@ -64,6 +76,8 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn CreatePopupMenu() -> H;
     pub fn AppendMenuW(m: H, f: u32, id: usize, t: W) -> i32;
     pub fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, r: i32, h: H, rc: *const RECT) -> i32;
+    pub fn SetMenuDefaultItem(m: H, i: u32, by_pos: u32) -> i32;
+    pub fn AllowSetForegroundWindow(pid: u32) -> i32;
     pub fn DestroyMenu(m: H) -> i32;
     pub fn GetCursorPos(p: *mut POINT) -> i32;
     pub fn GetDC(h: H) -> H;
@@ -72,6 +86,20 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn CloseClipboard() -> i32;
     pub fn GetClipboardSequenceNumber() -> u32;
     pub fn GetClipboardData(f: u32) -> H;
+    pub fn SetClipboardData(f: u32, h: H) -> H;
+    pub fn EmptyClipboard() -> i32;
+    pub fn IsClipboardFormatAvailable(f: u32) -> i32;
+    pub fn CountClipboardFormats() -> i32;
+    pub fn MessageBeep(k: u32) -> i32;
+    pub fn KillTimer(h: H, id: usize) -> i32;
+    pub fn GetDlgItem(h: H, id: i32) -> H;
+    pub fn ShowWindow(h: H, c: i32) -> i32;
+    pub fn EnableWindow(h: H, on: i32) -> i32;
+    pub fn IsWindowVisible(h: H) -> i32;
+    pub fn IsDialogMessageW(h: H, m: *const MSG) -> i32;
+    pub fn AdjustWindowRect(r: *mut RECT, s: u32, menu: i32) -> i32;
+    pub fn GetClassNameW(h: H, p: *mut u16, n: i32) -> i32;
+    pub fn SetWinEventHook(a: u32, b: u32, m: H, f: WinEventProc, p: u32, t: u32, fl: u32) -> H;
 }
 #[link(name = "kernel32")] extern "system" {
     pub fn GetModuleHandleW(n: W) -> H;
@@ -99,6 +127,10 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
     pub fn WriteFile(h: H, p: *const u8, n: u32, r: *mut u32, o: usize) -> i32;
     pub fn MoveFileExW(a: W, b: W, f: u32) -> i32;
     pub fn GetLastError() -> u32;
+    pub fn GetCommandLineW() -> W;
+    pub fn Sleep(ms: u32);
+    pub fn GlobalAlloc(f: u32, n: usize) -> H;
+    pub fn GlobalSize(h: H) -> usize;
     pub fn GetCurrentProcessId() -> u32;
     pub fn GlobalLock(h: H) -> *const u16;
     pub fn GlobalUnlock(h: H) -> i32;

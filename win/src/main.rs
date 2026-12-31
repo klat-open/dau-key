@@ -7,30 +7,38 @@
 #![no_main]
 extern crate alloc;
 mod api;
+mod clip;
 mod config;
+mod panel;
 mod rivals;
 mod rt;
 use api::*;
-use daukey_core::{hotkeys::{self, Hotkey, SetError}, Action, Engine, MacroTable, Method};
-use config::{Config, ACTIONS};
-use alloc::{format, string::{String, ToString}, vec::Vec};
+use daukey_core::{hotkeys::{self, Hotkey}, Action, Charset, Engine, Method};
+use config::{Config, F};
+use alloc::{format, string::String, vec::Vec};
 use core::cell::RefCell;
 
 /// Đánh dấu phím do chính bộ gõ gửi, để hook bỏ qua.
-const TAG: usize = 0x4247_5456;
+pub const TAG: usize = 0x4247_5456;
 const WM_TRAY: u32 = 0x8001;
 /// Chạy chức năng `w` ngoài hook, vì Windows gỡ hook xử lý chậm.
 const WM_ACTION: u32 = 0x8002;
-const OPEN_DIALOG: usize = 99;
 /// Phím tắt vừa ghi được: `w` = chức năng, `l` = mods << 8 | key.
 const WM_CAPTURED: u32 = 0x8003;
+const WM_TRAY_ICON: u32 = 0x8004;
+/// Tham số khi tự khởi động cùng Windows: không hiện bảng điều khiển.
+const QUIET: &str = "/khay";
+/// Tham số khi thay bản đang chạy (chạy lại với quyền quản trị).
+const REPLACE: &str = "/thay";
 
-struct App { taskbar: u32, eng: Engine, cfg: Config, hwnd: H, fg: H, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>, dlg: H, rows: [H; 5], icons: [H; 2], hooks: [H; 2] }
+pub struct App { taskbar: u32, eng: Engine, cfg: Config, hwnd: H, fg: H, exe: String, suggest: bool, excluded: bool, chord: u8, capture: Option<usize>,
+    /// Chế độ Anh/Việt đã nhớ cho từng ứng dụng.
+    modes: Vec<(String, bool)>, job: Option<clip::Job>, clip_old: Option<Option<String>>, icons: [H; 2], hooks: [H; 2] }
 /// Chỉ luồng chính chạm vào: hook và cửa sổ đều được gọi trên luồng này.
 struct Main(RefCell<Option<App>>);
 unsafe impl Sync for Main {}
 static APP: Main = Main(RefCell::new(None));
-fn app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+pub fn app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.0.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f))
 }
 fn down(vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) < 0 } }
@@ -42,7 +50,7 @@ fn mod_of(vk: u32) -> Option<u8> {
     })
 }
 
-fn exe_of(hwnd: H) -> String {
+pub fn exe_of(hwnd: H) -> String {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -57,7 +65,7 @@ fn exe_of(hwnd: H) -> String {
 }
 
 /// Gửi một lần duy nhất, để phím người dùng gõ tiếp không chen vào giữa.
-fn deliver(del: usize, ins: &str, suggest: bool, after: Option<(u16, u16, u32)>) {
+fn deliver(del: usize, ins: &str, suggest: bool, paste: bool, after: Option<(u16, u16, u32)>) {
     let mut v = Vec::with_capacity(del * 2 + ins.len() * 2 + 4);
     let mut del = del;
     let unit = |v: &mut Vec<INPUT>, u: u16| {
@@ -70,7 +78,16 @@ fn deliver(del: usize, ins: &str, suggest: bool, after: Option<(u16, u16, u32)>)
         del += 1;
     }
     for _ in 0..del { tap(&mut v, 8, TAG); }
-    for u in ins.encode_utf16() { if u == 10 { tap(&mut v, 13, TAG) } else { unit(&mut v, u) } }
+    if paste {
+        // Shift+Insert dán được cả trong cửa sổ dòng lệnh.
+        clip::release_mods(&mut v);
+        v.push(key_input(0x10, 0, 0, TAG));
+        v.push(key_input(0x2D, 0, 1, TAG));
+        v.push(key_input(0x2D, 0, 3, TAG));
+        v.push(key_input(0x10, 0, 2, TAG));
+    } else {
+        for u in ins.encode_utf16() { if u == 10 { tap(&mut v, 13, TAG) } else { unit(&mut v, u) } }
+    }
     if let Some((vk, scan, ext)) = after {
         v.push(key_input(vk, scan, ext, TAG));
         v.push(key_input(vk, scan, ext | 2, TAG));
@@ -98,14 +115,7 @@ impl App {
             return true;
         }
         if let Some(i) = self.cfg.keys.find(hk) { self.post(WM_ACTION, i, 0); return true; }
-        let fg = unsafe { GetForegroundWindow() };
-        if fg != self.fg {
-            self.fg = fg;
-            self.eng.reset();
-            let exe = exe_of(fg);
-            self.suggest = self.cfg.suggest.contains(&exe);
-            self.excluded = self.cfg.exclude.contains(&exe);
-        }
+        self.focus();
         if self.excluded { return false; }
         if down(0x11) || down(0x12) || down(0x5B) || down(0x5C) { self.eng.reset(); return false; }
         let shift = down(0x10);
@@ -118,15 +128,18 @@ impl App {
             }
             0x30..=0x39 if !shift => self.eng.key(vk as u8 as char),
             8 => self.eng.backspace(),
-            0x20 | 0x30..=0x39 | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2 | 0x6A..=0x6F => { brk = true; self.eng.word_break(true) }
-            0x0D | 0x09 => { brk = true; self.eng.word_break(false) }
+            _ if punct(vk, shift).is_some() => {
+                let c = punct(vk, shift).unwrap_or(' ');
+                match self.eng.punct(c) { Some(a) => a, None => { brk = true; self.eng.word_break(c) } }
+            }
             _ => { self.eng.reset(); return false; }
         };
         match act {
             Action::Pass => false,
             Action::Replace { del, ins } => {
                 let after = brk.then_some((vk as u16, k.scan as u16, k.flags & 1));
-                deliver(del, &ins, self.suggest, after);
+                let paste = self.cfg.on(F::Clip) && !ins.is_empty() && self.paste(&ins);
+                deliver(del, &ins, self.suggest, paste, after);
                 true
             }
         }
@@ -142,27 +155,64 @@ impl App {
     fn captured(&mut self, i: usize, l: isize) { self.capture = None; self.post(WM_CAPTURED, i, l); }
     fn post(&self, m: u32, w: usize, l: isize) { unsafe { PostMessageW(self.hwnd, m, w, l); } }
 
-    /// Chức năng theo thứ tự trong `ACTIONS`.
-    fn act(&mut self, i: usize) {
+    /// Cửa sổ đang gõ đã đổi: đọc lại hồ sơ ứng dụng.
+    fn focus(&mut self) {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg == self.fg { return; }
+        let mut b = [0u16; 64];
+        unsafe { GetClassNameW(fg, b.as_mut_ptr(), 64); }
+        // Bấm vào khay hệ thống không tính là đổi ứng dụng.
+        if matches!(from_w(&b).as_str(), "Shell_TrayWnd" | "NotifyIconOverflowWindow" | "TopLevelWindowForOverflowXamlIsland" | "DauKey") { return; }
+        self.fg = fg;
         self.eng.reset();
-        let o = &mut self.eng.opt;
-        match i {
-            0 => o.vietnamese ^= true,
-            1 => o.method = if o.method == Method::Telex { Method::Vni } else { Method::Telex },
-            2 => o.macros ^= true,
-            3 => {
-                let exe = exe_of(unsafe { GetForegroundWindow() });
-                if exe.is_empty() { return; }
-                let n = self.cfg.exclude.len();
-                self.cfg.exclude.retain(|e| *e != exe);
-                if self.cfg.exclude.len() == n { self.cfg.exclude.push(exe); }
-                self.fg = 0;
+        self.exe = exe_of(fg);
+        self.suggest = self.cfg.suggest.contains(&self.exe);
+        self.excluded = self.cfg.exclude.contains(&self.exe);
+        if self.cfg.on(F::PerApp) {
+            if let Some(&(_, on)) = self.modes.iter().find(|m| m.0 == self.exe) {
+                if on != self.cfg.on(F::Viet) { self.cfg.set(F::Viet, on); self.eng.opt.vietnamese = on; self.post(WM_TRAY_ICON, 0, 0); }
             }
-            _ => { self.cfg.macros(); rt::open("notepad.exe", &format!("\"{}\"", self.cfg.macro_path())); return; }
         }
-        self.save();
     }
-    fn save(&mut self) { self.cfg.save(&self.eng.opt); self.tray(1); }
+    /// Đặt `ins` vào clipboard để dán. false: clipboard đang giữ ảnh hoặc tệp, hãy gửi như thường.
+    fn paste(&mut self, ins: &str) -> bool {
+        if self.clip_old.is_none() {
+            if clip::busy() { return false; }
+            self.clip_old = Some(clip::get());
+        }
+        if !clip::set(ins) { return false; }
+        unsafe { SetTimer(self.hwnd, clip::RESTORE, 600, 0); }
+        true
+    }
+
+    /// Áp dụng và lưu cấu hình vừa đổi.
+    pub fn apply(&mut self) {
+        self.eng.reset();
+        self.eng.opt = self.cfg.options();
+        self.eng.keep = self.cfg.keep.clone();
+        self.suggest = self.cfg.suggest.contains(&self.exe);
+        self.excluded = self.cfg.exclude.contains(&self.exe);
+        self.cfg.save();
+        self.tray(1);
+    }
+    fn flip(&mut self, f: F) {
+        self.cfg.set(f, !self.cfg.on(f));
+        if f == F::Viet {
+            let (exe, on) = (self.exe.clone(), self.cfg.on(f));
+            self.modes.retain(|m| m.0 != exe);
+            self.modes.push((exe, on));
+            if self.cfg.on(F::Beep) { unsafe { MessageBeep(if on { 0x40 } else { 0 }); } }
+        }
+        self.apply();
+    }
+    fn restore_word(&mut self) {
+        if let Action::Replace { del, ins } = self.eng.restore_raw() {
+            let mut v = Vec::new();
+            clip::release_mods(&mut v);
+            if !v.is_empty() { send(&v); }
+            deliver(del, &ins, false, false, None);
+        }
+    }
 
     fn tray(&self, op: u32) {
         unsafe {
@@ -172,7 +222,7 @@ impl App {
             d.id = 1;
             d.flags = 7;
             d.msg = WM_TRAY;
-            let vi = self.eng.opt.vietnamese;
+            let vi = self.cfg.on(F::Viet);
             d.icon = self.icons[vi as usize];
             let tip = w(if vi { "Dấu Key: tiếng Việt" } else { "Dấu Key: tiếng Anh" });
             d.tip[..tip.len()].copy_from_slice(&tip);
@@ -201,6 +251,63 @@ unsafe extern "system" fn kbd(code: i32, wp: usize, lp: isize) -> isize {
     }
     CallNextHookEx(0, code, wp, lp)
 }
+/// Ký tự của phím dấu câu, theo bàn phím US.
+fn punct(vk: u32, shift: bool) -> Option<char> {
+    let two = |a, b| Some(if shift { b } else { a });
+    match vk {
+        0x20 => Some(' '), 0x0D => Some('\n'), 0x09 => Some('\t'),
+        0x30..=0x39 => ")!@#$%^&*(".chars().nth(vk as usize - 0x30),
+        0x60..=0x69 => char::from_digit(vk - 0x60, 10),
+        0x6A => Some('*'), 0x6B => Some('+'), 0x6C => Some(','), 0x6D => Some('-'), 0x6E => Some('.'), 0x6F => Some('/'),
+        0xBA => two(';', ':'), 0xBB => two('=', '+'), 0xBC => two(',', '<'), 0xBD => two('-', '_'), 0xBE => two('.', '>'), 0xBF => two('/', '?'),
+        0xC0 => two('`', '~'), 0xDB => two('[', '{'), 0xDC | 0xE2 => two('\\', '|'), 0xDD => two(']', '}'), 0xDE => two('\'', '"'),
+        _ => None,
+    }
+}
+
+/// Trang của bảng điều khiển ứng với một chức năng.
+pub fn act_page(i: usize) -> usize { match i { 4 => panel::PAGE_MACROS, 6 => panel::PAGE_CONVERT, _ => 0 } }
+/// Chức năng theo thứ tự trong `ACTIONS`.
+fn act(i: usize) {
+    match i {
+        4..=6 => return panel::open_for(i),
+        7 => return clip::start(clip::Kind::Convert),
+        14 => return clip::start(clip::Kind::Upper),
+        15 => return clip::start(clip::Kind::Lower),
+        16 => return clip::start(clip::Kind::Strip),
+        17 => return clip::start(clip::Kind::Retype),
+        _ => {}
+    }
+    app(|a| match i {
+        0 => a.flip(F::Viet),
+        1 => {
+            let n = Method::LIST.iter().position(|m| m.0 == a.cfg.method).unwrap_or(0);
+            a.cfg.method = Method::LIST[(n + 1) % Method::LIST.len()].0;
+            a.apply();
+        }
+        2 => a.flip(F::Macros),
+        3 => {
+            a.focus();
+            let exe = a.exe.clone();
+            if exe.is_empty() { return; }
+            let n = a.cfg.exclude.len();
+            a.cfg.exclude.retain(|e| *e != exe);
+            if a.cfg.exclude.len() == n { a.cfg.exclude.push(exe); }
+            a.apply();
+        }
+        8 => a.restore_word(),
+        9 => {
+            let n = Charset::ALL.iter().position(|c| c.0 == a.cfg.charset).unwrap_or(0);
+            a.cfg.charset = Charset::ALL[(n + 1) % Charset::ALL.len()].0;
+            a.apply();
+        }
+        10..=12 => { a.cfg.charset = [Charset::Unicode, Charset::Tcvn3, Charset::Vni][i - 10]; a.apply(); }
+        13 => a.flip(F::Shorthand),
+        _ => {}
+    });
+    if i != 8 { panel::changed(); }
+}
+
 unsafe extern "system" fn mouse(code: i32, wp: usize, lp: isize) -> isize {
     if code == 0 && matches!(wp, 0x201 | 0x204 | 0x207) { app(|a| { a.eng.reset(); a.chord = 0; }); }
     CallNextHookEx(0, code, wp, lp)
@@ -216,137 +323,79 @@ fn run_key<R>(f: impl FnOnce(H, W) -> R) -> R {
         r
     }
 }
-fn autostart() -> bool {
+pub fn autostart() -> bool {
     run_key(|k, n| unsafe { RegQueryValueExW(k, n, 0, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()) == 0 })
 }
-fn set_autostart(on: bool) {
+pub fn set_autostart(on: bool) {
     run_key(|k, n| unsafe {
         if on {
-            let p = w(&format!("\"{}\"", rt::exe_path()));
+            let p = w(&format!("\"{}\" {QUIET}", rt::exe_path()));
             RegSetValueExW(k, n, 0, 1, p.as_ptr() as *const u8, p.len() as u32 * 2);
         } else { RegDeleteValueW(k, n); }
     });
 }
 
+pub fn restart_as_admin() {
+    // Người dùng có thể từ chối hộp thoại của Windows: khi đó bản này chạy tiếp.
+    if rt::open("runas", &rt::exe_path(), REPLACE) { unsafe { PostQuitMessage(0) } }
+}
+
 fn menu(hwnd: H) {
-    let Some((o, keys)) = app(|a| (a.eng.opt.clone(), a.cfg.keys)) else { return };
-    let hk = |i: usize| keys.get(i).map(|h| format!("\t{h}")).unwrap_or_default();
-    let ck = |b: bool| if b { 8 } else { 0 };
+    let Some((flags, method, cs, keys)) = app(|a| (a.cfg.flags, a.cfg.method, a.cfg.charset, a.cfg.keys)) else { return };
+    let on = |f: F| if flags[f as usize] { 8 } else { 0 };
+    let t = |vi: &'static str, en: &'static str| if flags[F::English as usize] { en } else { vi };
+    let hk = |s: &str, i: usize| keys.get(i).map_or(s.into(), |h| format!("{s}\t{h}"));
     let id = unsafe {
+        let add = |m: H, f: u32, id: usize, t: &str| { AppendMenuW(m, f, id, w(t).as_ptr()); };
         let m = CreatePopupMenu();
-        let add = |f: u32, id: usize, t: &str| { AppendMenuW(m, f, id, w(t).as_ptr()); };
-        add(ck(o.vietnamese), 1, &format!("Gõ tiếng Việt{}", hk(0)));
-        add(0x800, 0, "");
-        add(ck(o.method == Method::Telex), 2, "Telex");
-        add(ck(o.method == Method::Vni), 3, "VNI");
-        add(0x800, 0, "");
-        add(ck(o.macros), 4, &format!("Bật gõ tắt{}", hk(2)));
-        add(ck(o.quick_consonants), 5, "Gõ tắt phụ âm (cc = ch, nn = ng)");
-        add(0, 6, &format!("Sửa bảng gõ tắt...{}", hk(4)));
-        add(0, 11, "Cài đặt phím tắt...");
-        add(0, 7, "Nạp lại cấu hình");
-        add(ck(o.modern_tone), 8, "Đặt dấu kiểu mới (hoà)");
-        add(0x800, 0, "");
-        add(ck(autostart()), 9, "Khởi động cùng Windows");
-        add(0, 10, "Thoát");
+        let (ms, cset) = (CreatePopupMenu(), CreatePopupMenu());
+        add(m, 0, 11, &hk(t("Bảng điều khiển...", "Control panel..."), 5));
+        AppendMenuW(m, 0x800, 0, core::ptr::null());
+        add(m, on(F::Viet), 1, &hk(t("Gõ tiếng Việt", "Type Vietnamese"), 0));
+        for (i, x) in Method::LIST.iter().enumerate() { add(ms, if x.0 == method { 8 } else { 0 }, 100 + i, x.2); }
+        for (i, x) in Charset::ALL.iter().enumerate() { add(cset, if x.0 == cs { 8 } else { 0 }, 200 + i, &x.2.replace('&', "&&")); }
+        add(m, 0x10, ms as usize, t("Kiểu gõ", "Input method"));
+        add(m, 0x10, cset as usize, t("Bảng mã", "Charset"));
+        AppendMenuW(m, 0x800, 0, core::ptr::null());
+        add(m, on(F::Macros), 2, &hk(t("Gõ tắt", "Macros"), 2));
+        add(m, on(F::Shorthand), 3, &hk(t("Tốc ký", "Shorthand"), 13));
+        add(m, 0, 4, &hk(t("Bảng gõ tắt...", "Macro table..."), 4));
+        add(m, 0, 5, &hk(t("Chuyển mã...", "Converter..."), 6));
+        AppendMenuW(m, 0x800, 0, core::ptr::null());
+        add(m, if autostart() { 8 } else { 0 }, 6, t("Khởi động cùng Windows", "Start with Windows"));
+        add(m, 0, 7, t("Thoát", "Exit"));
+        SetMenuDefaultItem(m, 0, 1);
         let mut p = POINT::default();
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);
         let id = TrackPopupMenu(m, 0x100, p.x, p.y, 0, hwnd, core::ptr::null());
         DestroyMenu(m);
-        id
+        id as usize
     };
     match id {
-        6 => { app(|a| a.act(4)); }
-        11 => open_dialog(),
-        9 => set_autostart(!autostart()),
-        10 => unsafe { PostQuitMessage(0) },
-        _ => { app(|a| {
-            a.eng.reset();
-            let o = &mut a.eng.opt;
-            match id {
-                1 => o.vietnamese ^= true,
-                2 => o.method = Method::Telex,
-                3 => o.method = Method::Vni,
-                4 => o.macros ^= true,
-                5 => o.quick_consonants ^= true,
-                7 => { a.cfg = Config::load(); a.eng.opt = a.cfg.opt.clone(); a.eng.table = MacroTable::parse(&a.cfg.macros()); a.fg = 0; a.tray(1); return; }
-                8 => o.modern_tone ^= true,
-                _ => return,
-            }
-            a.save();
-        }); }
+        1 => act(0), 2 => act(2), 3 => act(13), 4 => act(4), 5 => act(6), 11 => act(5),
+        6 => { set_autostart(!autostart()); panel::changed(); }
+        7 => unsafe { PostQuitMessage(0) },
+        100..=199 => { app(|a| { a.cfg.method = Method::LIST[id - 100].0; a.apply(); }); panel::changed(); }
+        200..=299 => { app(|a| { a.cfg.charset = Charset::ALL[id - 200].0; a.apply(); }); panel::changed(); }
+        _ => {}
     }
-}
-
-/// Cửa sổ đặt phím tắt: bấm vào một dòng rồi nhấn tổ hợp phím mới.
-fn open_dialog() {
-    if let Some(d) = app(|a| a.dlg).filter(|&d| d != 0) { unsafe { SetForegroundWindow(d); } return; }
-    unsafe {
-        let dc = GetDC(0);
-        let dpi = GetDeviceCaps(dc, 88);
-        ReleaseDC(0, dc);
-        let px = |v: i32| v * dpi / 96;
-        let font = CreateFontW(-px(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, w("Segoe UI").as_ptr());
-        let make = |class: &str, text: &str, style: u32, x: i32, y: i32, wd: i32, ht: i32, parent, id: H| {
-            let c = CreateWindowExW(0, w(class).as_ptr(), w(text).as_ptr(), style, px(x), px(y), px(wd), px(ht), parent, id, 0, 0);
-            SendMessageW(c, 0x30, font as usize, 1);
-            c
-        };
-        let d = make("DauKey", "Phím tắt - Dấu Key", 0x10C8_0000, 200, 200, 470, 270, 0, 0);
-        let mut rows = [0; 5];
-        for (i, a) in ACTIONS.iter().enumerate() {
-            let y = 14 + 32 * i as i32;
-            make("STATIC", a.1, 0x5000_0000, 14, y + 5, 235, 20, d, 0);
-            rows[i] = make("BUTTON", "", 0x5000_0000, 255, y, 185, 26, d, 100 + i as H);
-        }
-        make("STATIC", "Bấm vào một dòng rồi nhấn phím mới. Delete: bỏ phím tắt. Esc: hủy.", 0x5000_0000, 14, 184, 430, 20, d, 0);
-        app(|a| { a.dlg = d; a.rows = rows; });
-        SetForegroundWindow(d);
-    }
-    refresh_dialog();
-}
-fn refresh_dialog() {
-    let Some((d, rows, keys, cap)) = app(|a| (a.dlg, a.rows, a.cfg.keys, a.capture)) else { return };
-    if d == 0 { return; }
-    for (i, &r) in rows.iter().enumerate() {
-        let t = if cap == Some(i) { "Nhấn phím mới...".into() }
-            else { keys.get(i).map(|h| h.to_string()).unwrap_or("(chưa đặt)".into()) };
-        unsafe { SetWindowTextW(r, w(&t).as_ptr()); }
-    }
-}
-fn finish_capture(i: usize, l: isize) {
-    if l >= 0 {
-        let h = (l != 0).then_some(Hotkey { mods: (l >> 8) as u8, key: l as u8 });
-        let r = app(|a| { let r = a.cfg.keys.set(i, h); if r.is_ok() { a.save(); } r });
-        let msg = match r {
-            Some(Err(SetError::UsedBy(j))) => format!("Phím tắt này đang dùng cho \"{}\". Hãy chọn phím khác.", ACTIONS[j].1),
-            Some(Err(SetError::Unusable)) => "Phím tắt cần có Ctrl, Alt hoặc Win, hoặc là F1 đến F12.".into(),
-            _ => String::new(),
-        };
-        if !msg.is_empty() { unsafe { MessageBoxW(app(|a| a.dlg).unwrap_or(0), w(&msg).as_ptr(), w("Dấu Key").as_ptr(), 0x30); } }
-    }
-    refresh_dialog();
 }
 
 unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
     match m {
         WM_TRAY => match lp as u32 & 0xFFFF {
-            0x202 => { app(|a| a.act(0)); }
+            0x202 => act(0),
+            // Bấm đúp: hai lần nhả chuột đã đổi chế độ đi rồi về, nên chỉ cần mở bảng.
+            0x203 => panel::open(0),
             0x205 => menu(h),
             _ => {}
         },
-        WM_ACTION if wp == OPEN_DIALOG => open_dialog(),
-        WM_ACTION => { app(|a| a.act(wp)); }
-        WM_CAPTURED => finish_capture(wp, lp),
-        0x111 if (100..105).contains(&(wp & 0xFFFF)) => {
-            let i = (wp & 0xFFFF) - 100;
-            app(|a| a.capture = Some(i));
-            refresh_dialog();
-            if let Some(d) = app(|a| a.dlg) { SetFocus(d); }
-        }
-        0x10 if app(|a| a.dlg == h) == Some(true) => { app(|a| { a.dlg = 0; a.capture = None; }); DestroyWindow(h); }
-        0x113 => { app(|a| a.rehook()); }
+        WM_ACTION => act(wp),
+        WM_CAPTURED => panel::finish_capture(wp, lp),
+        WM_TRAY_ICON => { app(|a| a.tray(1)); panel::changed(); }
+        0x113 if wp == 1 => { app(|a| a.rehook()); }
+        0x113 => clip::timer(h, wp),
         0x10 => PostQuitMessage(0), // bộ cài yêu cầu thoát
         // Explorer vừa khởi động lại: đặt lại biểu tượng.
         _ if m >= 0xC000 && app(|a| a.hwnd == h && a.taskbar == m) == Some(true) => { app(|a| a.tray(0)); }
@@ -363,13 +412,24 @@ fn icon(id: usize) -> H {
     }
 }
 
+unsafe extern "system" fn on_focus(_: H, _: u32, _: H, _: i32, _: i32, _: u32, _: u32) { app(|a| a.focus()); }
+
 fn run() {
     unsafe {
-        CreateMutexW(0, 0, w("DauKey").as_ptr());
+        let line = GetCommandLineW();
+        let args = from_w(core::slice::from_raw_parts(line, (0..32768).take_while(|&i| *line.add(i) != 0).count()));
+        let args = args.rsplit('"').next().unwrap_or("").rsplit(' ').next().unwrap_or("");
+        let mut mutex = CreateMutexW(0, 0, w("DauKey").as_ptr());
+        for _ in 0..50 {
+            if GetLastError() != 183 || args != REPLACE { break; }
+            CloseHandle(mutex);
+            Sleep(100);
+            mutex = CreateMutexW(0, 0, w("DauKey").as_ptr());
+        }
         if GetLastError() == 183 {
-            // Đã chạy: mở cửa sổ phím tắt của bản đang chạy.
+            // Đã chạy: mở bảng điều khiển của bản đang chạy.
             let h = FindWindowW(w("DauKey").as_ptr(), w("DauKey").as_ptr());
-            if h != 0 { PostMessageW(h, WM_ACTION, OPEN_DIALOG, 0); }
+            if h != 0 { AllowSetForegroundWindow(u32::MAX); PostMessageW(h, WM_ACTION, 5, 0); }
             return;
         }
         if !rivals::resolve() { return; }
@@ -379,16 +439,25 @@ fn run() {
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, inst, 0);
         let cfg = Config::load();
-        let mut eng = Engine::new(cfg.opt.clone());
-        eng.table = MacroTable::parse(&cfg.macros());
-        let mut a = App { taskbar: RegisterWindowMessageW(w("TaskbarCreated").as_ptr()), eng, cfg, hwnd, fg: 0, suggest: false, excluded: false, chord: 0, capture: None, dlg: 0, rows: [0; 5],
-            icons: [icon(2), icon(3)], hooks: [0; 2] };
+        let mut eng = Engine::new(cfg.options());
+        eng.table = cfg.macros();
+        eng.keep = cfg.keep.clone();
+        let greet = args != QUIET && (cfg.first_run || cfg.on(F::ShowPanel));
+        let mut a = App { taskbar: RegisterWindowMessageW(w("TaskbarCreated").as_ptr()), eng, cfg, hwnd, fg: 0, exe: String::new(), suggest: false, excluded: false,
+            chord: 0, capture: None, modes: Vec::new(), job: None, clip_old: None, icons: [icon(2), icon(3)], hooks: [0; 2] };
         a.rehook();
         a.tray(0);
         *APP.0.borrow_mut() = Some(a);
         SetTimer(hwnd, 1, 30_000, 0);
+        SetWinEventHook(3, 3, 0, on_focus, 0, 0, 0);
+        if greet { panel::open(0); }
         let mut m: MSG = core::mem::zeroed();
-        while GetMessageW(&mut m, 0, 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); }
+        while GetMessageW(&mut m, 0, 0, 0) > 0 {
+            let p = panel::hwnd();
+            if p != 0 && IsDialogMessageW(p, &m) != 0 { continue; }
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
         app(|a| { a.tray(2); for h in a.hooks { UnhookWindowsHookEx(h); } });
     }
 }

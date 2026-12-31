@@ -8,7 +8,7 @@ W="env -i HOME=/root PATH=$PATH LANG=C.UTF-8 WINEPREFIX=$P DISPLAY=$D WINEDEBUG=
 [ -e $P/system.reg ] || timeout 60 $W wine wineboot -i >/dev/null 2>&1
 go() { $W wine daukey.exe >/dev/null 2>&1 & sleep 2; }
 t() { timeout 40 $W wine daukey-test.exe "$@" 2>/dev/null; }
-printf 'ung_dung_goi_y=daukey-test.exe\r\n' > daukey.ini; go
+printf 'ung_dung_goi_y=daukey-test.exe\r\nhien_bang=0\r\n' > daukey.ini; go
 t tu-kiem 10; t tu-kiem 0; t goi-y 10; t goi-y 0; t phim-tat 5
 $W wine notepad.exe >/dev/null 2>&1 & sleep 1; t van-ban 5
 cat daukey.ini; pkill -f "^$K.*daukey.exe" ; $W wine taskkill /f /im daukey.exe /im notepad.exe >/dev/null 2>&1

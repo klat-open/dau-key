@@ -62,7 +62,7 @@ Section "Dấu Key" Main
   WriteRegStr SHCTX "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall.exe" /$MultiUser.InstallMode'
 SectionEnd
 Section "Khởi động cùng Windows" Auto
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "DauKey" '"$INSTDIR\daukey.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "DauKey" '"$INSTDIR\daukey.exe" /khay'
 SectionEnd
 Section "Uninstall"
   !insertmacro CloseApp
