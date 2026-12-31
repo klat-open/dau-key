@@ -28,6 +28,9 @@ pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
 
 #[repr(C)] pub struct TCITEM { pub mask: u32, pub state: u32, pub smask: u32, pub text: W, pub max: i32, pub image: i32, pub l: isize }
 #[repr(C)] pub struct NMHDR { pub from: H, pub id: usize, pub code: i32 }
+#[repr(C)] pub struct DRAWITEM { pub kind: u32, pub id: u32, pub item: u32, pub action: u32, pub state: u32, pub hwnd: H, pub dc: H, pub rc: RECT, pub data: usize }
+/// Bản không có trường cuối, dùng được với mọi phiên bản comctl32.
+#[repr(C)] pub struct TOOLINFO { pub size: u32, pub flags: u32, pub hwnd: H, pub id: usize, pub rc: RECT, pub inst: H, pub text: W, pub l: isize }
 #[repr(C)] pub struct NMCUSTOMDRAW { pub hdr: NMHDR, pub stage: u32, pub dc: H, pub rc: RECT, pub item: usize, pub state: u32, pub l: isize }
 #[repr(C)] #[derive(Default)] pub struct PAINTSTRUCT { pub dc: H, pub erase: i32, pub rc: RECT, pub restore: i32, pub inc: i32, pub res: [u8; 32] }
 pub type SubclassProc = unsafe extern "system" fn(H, u32, usize, isize, usize, usize) -> isize;
@@ -121,6 +124,8 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn DrawFocusRect(d: H, r: *const RECT) -> i32;
     pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
     pub fn GetFocus() -> H;
+    pub fn GetDlgCtrlID(h: H) -> i32;
+    pub fn GetSysColor(i: i32) -> u32;
     pub fn GetWindow(h: H, c: u32) -> H;
     pub fn GetWindowLongW(h: H, i: i32) -> i32;
     pub fn SetWindowPos(h: H, after: H, x: i32, y: i32, w: i32, hh: i32, f: u32) -> i32;
@@ -170,6 +175,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
 }
 #[link(name = "gdi32")] extern "system" {
     pub fn GetDeviceCaps(d: H, i: i32) -> i32;
+    pub fn SetPixelV(d: H, x: i32, y: i32, c: u32) -> i32;
     pub fn CreateSolidBrush(c: u32) -> H;
     pub fn CreatePen(s: i32, n: i32, c: u32) -> H;
     pub fn SelectObject(d: H, o: H) -> H;

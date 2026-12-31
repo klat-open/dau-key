@@ -208,3 +208,41 @@ unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
         text(dc, &caption(h), &mut r, TEXT, 0x8000);
     }
 }
+
+/// Vẽ nút biểu tượng: 0 màn hình (theo hệ thống), 1 mặt trời, 2 mặt trăng.
+pub unsafe fn icon(d: &DRAWITEM, kind: usize, on: bool, dark: bool) {
+    let back = if dark { if on { BUTTON } else { BACK } } else if on { 0xFF_FFFF } else { GetSysColor(15) };
+    let ink = match (on, dark) { (true, _) => ACCENT, (_, true) => DIM, _ => 0x50_5050 };
+    let r = d.rc;
+    let b = CreateSolidBrush(back);
+    FillRect(d.dc, &r, b);
+    DeleteObject(b);
+    if on { FrameRect(d.dc, &r, brush(ACCENT)); }
+    // Tự khử răng cưa: mỗi điểm ảnh lấy 4 x 4 mẫu trong khung 24 x 24.
+    let n = (r.b - r.t) * 18 / 28;
+    let (x0, y0) = ((r.l + r.r - n) / 2, (r.t + r.b - n) / 2);
+    let k = 24.0 / (n * 4) as f32;
+    for y in 0..n {
+        for x in 0..n {
+            let hit = (0..16).filter(|s| shape(kind, ((x * 4 + s % 4) as f32 + 0.5) * k - 12.0, ((y * 4 + s / 4) as f32 + 0.5) * k - 12.0)).count() as u32;
+            if hit == 0 { continue; }
+            let mix = |sh: u32| (((back >> sh & 255) * (16 - hit) + (ink >> sh & 255) * hit) / 16) << sh;
+            SetPixelV(d.dc, x0 + x, y0 + y, mix(0) | mix(8) | mix(16));
+        }
+    }
+    if d.state & 0x10 != 0 { DrawFocusRect(d.dc, &RECT { l: r.l + 2, t: r.t + 2, r: r.r - 2, b: r.b - 2 }); }
+}
+/// Điểm (x, y), tính từ tâm, có thuộc hình không.
+fn shape(kind: usize, x: f32, y: f32) -> bool {
+    let disc = |cx: f32, cy: f32, r: f32| (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+    let rect = |l: f32, t: f32, r: f32, b: f32| x >= l && x <= r && y >= t && y <= b;
+    match kind {
+        0 => rect(-10.0, -8.5, 10.0, 5.0) && !rect(-8.0, -6.5, 8.0, 3.0) || rect(-1.5, 5.0, 1.5, 8.0) || rect(-5.5, 7.5, 5.5, 9.5),
+        1 => {
+            let ray = |along: f32, off: f32| off * off <= 1.0 && (49.0..=110.0).contains(&(along * along));
+            let (p, q) = ((x + y) * 0.7071, (x - y) * 0.7071);
+            disc(0.0, 0.0, 4.6) || ray(x, y) || ray(y, x) || ray(p, q) || ray(q, p)
+        }
+        _ => disc(-0.5, 0.5, 9.0) && !disc(4.0, -3.5, 7.8),
+    }
+}

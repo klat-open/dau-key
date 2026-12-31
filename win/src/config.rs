@@ -146,7 +146,8 @@ fn dir() -> String {
     }
     here
 }
-pub const THEMES: [(&str, &str, &str); 3] = [("he_thong", "Nền theo hệ thống", "System theme"), ("sang", "Nền sáng", "Light theme"), ("toi", "Nền tối", "Dark theme")];
+pub const THEMES: [(&str, &str, &str); 3] = [("he_thong", "Nền theo hệ thống: sáng hoặc tối theo cài đặt của Windows", "System theme: light or dark, following Windows"),
+    ("sang", "Nền sáng: luôn dùng nền sáng", "Light theme: always light"), ("toi", "Nền tối: luôn dùng nền tối", "Dark theme: always dark")];
 /// Các phần nhập và xuất được. Gõ tắt đứng cuối.
 pub const PARTS: [(&str, &str); 6] = [("Tùy chọn chung: kiểu gõ, bảng mã, chính tả, tốc ký, hệ thống", "General options: input method, charset, spelling, shorthand, system"),
     ("Phím tắt", "Hotkeys"), ("Cấu hình riêng cho từng ứng dụng", "Per-application settings"), ("Kiểu gõ riêng", "Custom method"),

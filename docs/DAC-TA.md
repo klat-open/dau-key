@@ -227,7 +227,7 @@ Mỗi ứng dụng, nhận theo tên tệp chạy, có bốn lựa chọn. Lựa
 
 Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút cạnh "Thoát Dấu Key" hoặc trong menu chuột phải. Bộ cài hỏi ngôn ngữ khi bắt đầu, và Dấu Key dùng ngôn ngữ đó ở lần chạy đầu.
 
-Nền có ba lựa chọn: theo hệ thống (mặc định), sáng, tối. "Theo hệ thống" đọc cài đặt nền ứng dụng của Windows 10 trở lên và đổi theo ngay khi Windows đổi; Windows cũ hơn dùng nền sáng. Hộp thông báo của Windows luôn có nền sáng.
+Nền có ba lựa chọn, chọn bằng ba biểu tượng ở hàng dưới cùng, có chú thích khi rê chuột: màn hình là theo hệ thống (mặc định), mặt trời là sáng, mặt trăng là tối. "Theo hệ thống" đọc cài đặt nền ứng dụng của Windows 10 trở lên và đổi theo ngay khi Windows đổi; Windows cũ hơn dùng nền sáng. Hộp thông báo của Windows luôn có nền sáng.
 
 | Thẻ | Nội dung |
 | --- | --- |

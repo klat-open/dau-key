@@ -58,7 +58,8 @@ const SAVE_ALL: i32 = 75;
 const LOAD_ALL: i32 = 76;
 const CLEAR: i32 = 77;
 const LANGUAGE: i32 = 78;
-const THEME: i32 = 79;
+/// Ba nút biểu tượng chọn nền.
+const THEME: i32 = 100;
 const PART: i32 = 90;
 const CLOSE: i32 = 2;
 const QUIT: i32 = 80;
@@ -259,7 +260,7 @@ fn build() {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.0  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.1  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
@@ -273,9 +274,17 @@ fn build() {
         button(99, t("Thoát Dấu Key", "Exit Dấu Key"), QUIT, [20, 442, 120, 28]);
         // Nút mang tên ngôn ngữ sẽ chuyển sang.
         button(99, t("English", "Tiếng Việt"), LANGUAGE, [150, 442, 110, 28]);
-        combo(99, THEME, [270, 444, 170, 200]);
-        for x in THEMES { add(THEME, t(x.1, x.2)); }
-        SendMessageW(GetDlgItem(d, THEME), 0x14E, look, 0);
+        for (i, x) in THEMES.iter().enumerate() { make(99, "BUTTON", t(x.1, x.2), 0x1_000B, 0, THEME + i as i32, [274 + 32 * i as i32, 442, 28, 28]); }
+        // Chú thích khi rê chuột. Nút biểu tượng cũng mang chữ này để trình đọc màn hình đọc được.
+        let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
+        if dark { SetWindowTheme(tip, w("DarkMode_Explorer").as_ptr(), core::ptr::null()); }
+        let hint = |id: i32, s: &str| {
+            let s = w(s);
+            let i = TOOLINFO { size: core::mem::size_of::<TOOLINFO>() as u32, flags: 0x11, hwnd: d, id: GetDlgItem(d, id) as usize, rc: RECT::default(), inst: 0, text: s.as_ptr(), l: 0 };
+            SendMessageW(tip, 0x432, 0, &i as *const _ as isize);
+        };
+        for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
+        hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese"));
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
     }
 }
@@ -529,10 +538,9 @@ fn command(id: i32, code: usize) {
             });
             refresh();
         },
-        // Đang mở danh sách thì chờ đóng lại (8), vì đổi nền sẽ dựng lại cửa sổ.
-        (THEME, 1 | 8) => {
-            let i = sel(THEME);
-            if msg(THEME, 0x157, 0, 0) != 0 || app(|a| a.cfg.theme) == Some(i) { return; }
+        (THEME..=102, 0) => {
+            let i = (id - THEME) as usize;
+            if app(|a| a.cfg.theme) == Some(i) { return; }
             change(|c| c.theme = i);
             theme::menus(i);
             unsafe { PostMessageW(hwnd(), WM_REBUILD, 0, 0); }
@@ -580,6 +588,12 @@ fn close() {
 unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
     if ui(|u| u.dark) { if let Some(r) = theme::answer(h, m, wp, lp) { return r; } }
     match m {
+        0x2B => {
+            let i = &*(lp as *const DRAWITEM);
+            let kind = (i.id as i32 - THEME) as usize;
+            theme::icon(i, kind, app(|a| a.cfg.theme) == Some(kind), ui(|u| u.dark));
+            return 1;
+        }
         // Người dùng đổi nền của Windows.
         0x1A if app(|a| theme::is_dark(a.cfg.theme)).is_some_and(|d| d != ui(|u| u.dark)) => { PostMessageW(h, WM_REBUILD, 0, 0); }
         0x111 => command((wp & 0xFFFF) as i32, wp >> 16),
@@ -590,10 +604,12 @@ unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
         WM_REFRESH => refresh(),
         WM_REBUILD => {
             let p = ui(|u| u.page);
+            let focus = GetDlgCtrlID(GetFocus());
             let mut r = RECT::default();
             GetWindowRect(h, &mut r);
             close();
             open(p);
+            if (THEME..=102).contains(&focus) || focus == LANGUAGE { SetFocus(item(focus)); }
             SetWindowPos(hwnd(), 0, r.l, r.t, 0, 0, 0x15); // giữ cỡ, thứ tự, không cướp tiêu điểm
         }
         _ => return DefWindowProcW(h, m, wp, lp),
