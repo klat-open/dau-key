@@ -223,10 +223,24 @@ fn caption(h: H) -> alloc::string::String {
         from_w(&b)
     }
 }
+/// Vẽ vào ảnh trong bộ nhớ rồi chép một lần: màn hình không bao giờ thấy lúc nền vừa bị xóa, nên không nháy.
+unsafe fn buffered(dc: H, r: &RECT, draw: impl FnOnce(H)) {
+    let mem = CreateCompatibleDC(dc);
+    let bmp = CreateCompatibleBitmap(dc, r.r, r.b);
+    let old = SelectObject(mem, bmp);
+    draw(mem);
+    BitBlt(dc, r.l, r.t, r.r - r.l, r.b - r.t, mem, r.l, r.t, 0xCC_0020);
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+}
 unsafe fn button(d: &NMCUSTOMDRAW) {
-    let (h, dc) = (d.hdr.from, d.dc);
     let mut r = RECT::default();
-    GetClientRect(h, &mut r);
+    GetClientRect(d.hdr.from, &mut r);
+    buffered(d.dc, &r, |dc| draw_button(d, dc, r));
+}
+unsafe fn draw_button(d: &NMCUSTOMDRAW, dc: H, mut r: RECT) {
+    let h = d.hdr.from;
     let (down, focus, hot) = (d.state & 1 != 0, d.state & 0x10 != 0, d.state & 0x40 != 0);
     let old = SelectObject(dc, SendMessageW(h, 0x31, 0, 0));
     if GetWindowLongW(h, -16) & 0xF == 3 {
@@ -256,32 +270,64 @@ unsafe fn button(d: &NMCUSTOMDRAW) {
     SelectObject(dc, old);
 }
 
+/// Thẻ đang có chuột ở trên, -1 là không có.
+static HOVER: AtomicIsize = AtomicIsize::new(-1);
+/// Chuột sang thẻ khác: chỉ vẽ lại thẻ cũ và thẻ mới, không phải cả hàng.
+unsafe fn hover(h: H, now: isize) {
+    let old = HOVER.swap(now, Relaxed);
+    if old == now { return; }
+    if now >= 0 { TrackMouseEvent(&mut TRACKMOUSEEVENT { size: core::mem::size_of::<TRACKMOUSEEVENT>() as u32, flags: 2, hwnd: h, ms: 0 }); }
+    for i in [old, now] {
+        let mut r = RECT::default();
+        if i >= 0 && SendMessageW(h, 0x130A, i as usize, &mut r as *mut _ as isize) != 0 {
+            r.b += 8; // tới mép dưới của hàng thẻ
+            InvalidateRect(h, &r, 0);
+        }
+    }
+}
+
 /// Vẽ lại ô chọn và thanh thẻ, vì Windows không có bản tối cho chúng.
 unsafe extern "system" fn paint(h: H, m: u32, wp: usize, lp: isize, _: usize, tabs: usize) -> isize {
-    if !dark() { return DefSubclassProc(h, m, wp, lp); }
+    if !dark() && tabs == 0 { return DefSubclassProc(h, m, wp, lp); }
     match m {
         0x14 => return 1,
+        0x200 if tabs == 1 && dark() => {
+            // TCHITTESTINFO: tọa độ rồi tới cờ.
+            let mut at = [(lp as i16) as i32, (lp >> 16) as i16 as i32, 0];
+            hover(h, SendMessageW(h, 0x130D, 0, at.as_mut_ptr() as isize));
+        }
+        0x2A3 if tabs == 1 => hover(h, -1),
         0xF => {
             let mut ps = PAINTSTRUCT::default();
             let dc = BeginPaint(h, &mut ps);
-            let old = SelectObject(dc, SendMessageW(h, 0x31, 0, 0));
             let mut r = RECT::default();
             GetClientRect(h, &mut r);
-            if tabs == 1 { draw_tabs(h, dc, r) } else { draw_combo(h, dc, r) }
-            SelectObject(dc, old);
+            if tabs == 0 { skip_edit(h, dc); }
+            buffered(dc, &r, |dc| {
+                let old = SelectObject(dc, SendMessageW(h, 0x31, 0, 0));
+                if !dark() {
+                    // Nền sáng: Windows tự vẽ thẻ, nhưng cũng vẽ vào ảnh trước.
+                    let b = CreateSolidBrush(GetSysColor(15));
+                    FillRect(dc, &r, b);
+                    DeleteObject(b);
+                    DefSubclassProc(h, 0x318, dc as usize, 4);
+                } else if tabs == 1 { draw_tabs(h, dc, r) } else { draw_combo(h, dc, r) }
+                SelectObject(dc, old);
+            });
             EndPaint(h, &ps);
             return 0;
         }
         _ => {}
     }
     let res = DefSubclassProc(h, m, wp, lp);
-    // Các thông điệp mà Windows vẽ thẳng, không qua WM_PAINT: tiêu điểm, chuột, đổi mục, bật tắt.
-    if matches!(m, 7 | 8 | 0xA | 0x14E | 0x14F | 0x130C | 0x200..=0x202 | 0x100 | 0x2A3) || (m == 0x111 && tabs == 0) { InvalidateRect(h, core::ptr::null(), 0); }
+    // Các thông điệp mà Windows vẽ thẳng, không qua WM_PAINT: tiêu điểm, bấm chuột, đổi mục, bật tắt.
+    // Rê chuột không nằm trong số này: nó tới hàng trăm lần mỗi giây.
+    if dark() && matches!(m, 7 | 8 | 0xA | 0x14E | 0x14F | 0x130C | 0x201 | 0x202 | 0x100) || (dark() && m == 0x111 && tabs == 0) { InvalidateRect(h, core::ptr::null(), 0); }
     res
 }
 unsafe fn draw_tabs(h: H, dc: H, all: RECT) {
     FillRect(dc, &all, brush(BACK));
-    let now = SendMessageW(h, 0x130B, 0, 0);
+    let (now, hot) = (SendMessageW(h, 0x130B, 0, 0), HOVER.load(Relaxed));
     for i in 0..SendMessageW(h, 0x1304, 0, 0) {
         let mut r = RECT::default();
         SendMessageW(h, 0x130A, i as usize, &mut r as *mut _ as isize);
@@ -292,12 +338,13 @@ unsafe fn draw_tabs(h: H, dc: H, all: RECT) {
         if i == now {
             FillRect(dc, &r, brush(BUTTON));
             FillRect(dc, &RECT { l: r.l, t: r.b - 2, r: r.r, b: r.b }, brush(ACCENT));
-        }
-        text(dc, &from_w(&b), &mut r, if i == now { TEXT } else { DIM }, 1);
+        } else if i == hot { FillRect(dc, &r, brush(HOT)); }
+        text(dc, &from_w(&b), &mut r, if i == now || i == hot { TEXT } else { DIM }, 1);
         if i == now && GetFocus() == h { let q = RECT { l: r.l + 2, t: r.t + 2, r: r.r - 2, b: r.b - 3 }; DrawFocusRect(dc, &q); }
     }
 }
-unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
+/// Ô nhập bên trong ô chọn tự vẽ lấy.
+unsafe fn skip_edit(h: H, dc: H) {
     let edit = GetWindow(h, 5);
     if edit != 0 {
         let mut e = RECT::default();
@@ -305,6 +352,9 @@ unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
         MapWindowPoints(0, h, &mut e as *mut RECT as *mut POINT, 2);
         ExcludeClipRect(dc, e.l, e.t, e.r, e.b);
     }
+}
+unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
+    let edit = GetWindow(h, 5);
     FillRect(dc, &r, brush(FIELD));
     FrameRect(dc, &r, brush(if GetFocus() == h || edit != 0 && GetFocus() == edit { TEXT } else { LINE }));
     let (s, x, y) = (r.b / 7, r.r - r.b / 2, r.b / 2);
@@ -321,38 +371,28 @@ unsafe fn draw_combo(h: H, dc: H, mut r: RECT) {
 }
 
 /// Vẽ nút biểu tượng: 0 màn hình (theo hệ thống), 1 mặt trời, 2 mặt trăng.
-pub unsafe fn icon(d: &DRAWITEM, kind: usize, on: bool, dark: bool) {
+pub unsafe fn icon(d: &DRAWITEM, kind: usize, on: bool, dark: bool) { buffered(d.dc, &d.rc, |dc| draw_icon(d, dc, kind, on, dark)); }
+unsafe fn draw_icon(d: &DRAWITEM, dc: H, kind: usize, on: bool, dark: bool) {
     let back = if dark { if on { BUTTON } else { BACK } } else if on { 0xFF_FFFF } else { GetSysColor(15) };
     let ink = match (on, dark) { (true, _) => ACCENT, (_, true) => DIM, _ => 0x50_5050 };
     let r = d.rc;
     let b = CreateSolidBrush(back);
-    FillRect(d.dc, &r, b);
+    FillRect(dc, &r, b);
     DeleteObject(b);
-    if on { FrameRect(d.dc, &r, brush(ACCENT)); }
+    if on { FrameRect(dc, &r, brush(ACCENT)); }
     // Tự khử răng cưa: mỗi điểm ảnh lấy 4 x 4 mẫu trong khung 24 x 24.
     let n = (r.b - r.t) * 18 / 28;
     let (x0, y0) = ((r.l + r.r - n) / 2, (r.t + r.b - n) / 2);
     let k = 24.0 / (n * 4) as f32;
-    // Chấm từng điểm vào ảnh trong bộ nhớ rồi chép một lần: chấm thẳng lên cửa sổ rất chậm.
-    let mem = CreateCompatibleDC(d.dc);
-    let bmp = CreateCompatibleBitmap(d.dc, n, n);
-    let old = SelectObject(mem, bmp);
-    let b = CreateSolidBrush(back);
-    FillRect(mem, &RECT { l: 0, t: 0, r: n, b: n }, b);
-    DeleteObject(b);
     for y in 0..n {
         for x in 0..n {
             let hit = (0..16).filter(|s| shape(kind, ((x * 4 + s % 4) as f32 + 0.5) * k - 12.0, ((y * 4 + s / 4) as f32 + 0.5) * k - 12.0)).count() as u32;
             if hit == 0 { continue; }
             let mix = |sh: u32| (((back >> sh & 255) * (16 - hit) + (ink >> sh & 255) * hit) / 16) << sh;
-            SetPixelV(mem, x, y, mix(0) | mix(8) | mix(16));
+            SetPixelV(dc, x0 + x, y0 + y, mix(0) | mix(8) | mix(16));
         }
     }
-    BitBlt(d.dc, x0, y0, n, n, mem, 0, 0, 0xCC_0020);
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    if d.state & 0x10 != 0 { DrawFocusRect(d.dc, &RECT { l: r.l + 2, t: r.t + 2, r: r.r - 2, b: r.b - 2 }); }
+    if d.state & 0x10 != 0 { DrawFocusRect(dc, &RECT { l: r.l + 2, t: r.t + 2, r: r.r - 2, b: r.b - 2 }); }
 }
 /// Điểm (x, y), tính từ tâm, có thuộc hình không.
 fn shape(kind: usize, x: f32, y: f32) -> bool {

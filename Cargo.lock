@@ -8,7 +8,7 @@ version = "0.0.1"
 
 [[package]]
 name = "daukey-win"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "daukey-core",
 ]

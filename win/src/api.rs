@@ -38,6 +38,7 @@ pub type SubclassProc = unsafe extern "system" fn(H, u32, usize, isize, usize, u
     pub file: *mut u16, pub n: u32, pub title: *mut u16, pub nt: u32, pub dir: W, pub caption: W, pub flags: u32, pub fo: u16, pub fe: u16,
     pub ext: W, pub data: isize, pub hook: usize, pub templ: W, pub r1: usize, pub r2: u32, pub ex: u32 }
 #[repr(C)] pub struct RAWINPUTDEVICE { pub page: u16, pub usage: u16, pub flags: u32, pub hwnd: H }
+#[repr(C)] pub struct TRACKMOUSEEVENT { pub size: u32, pub flags: u32, pub hwnd: H, pub ms: u32 }
 pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
 #[link(name = "comctl32")] extern "system" {
     pub fn InitCommonControls();
@@ -127,6 +128,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn DrawFocusRect(d: H, r: *const RECT) -> i32;
     pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
     pub fn GetFocus() -> H;
+    pub fn TrackMouseEvent(t: *mut TRACKMOUSEEVENT) -> i32;
     pub fn GetDCEx(h: H, clip: H, f: u32) -> H;
     pub fn GetWindowDC(h: H) -> H;
     pub fn IsIconic(h: H) -> i32;

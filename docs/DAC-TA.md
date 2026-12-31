@@ -229,6 +229,8 @@ Mỗi ứng dụng, nhận theo tên tệp chạy, có bốn lựa chọn. Lựa
 
 Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút cạnh "Thoát Dấu Key" hoặc trong menu chuột phải. Bộ cài hỏi ngôn ngữ khi bắt đầu, và Dấu Key dùng ngôn ngữ đó ở lần chạy đầu.
 
+Mọi ô do Dấu Key tự vẽ đều được vẽ vào bộ nhớ rồi mới chép ra màn hình, và rê chuột chỉ vẽ lại thẻ vừa đổi trạng thái, để không nháy.
+
 Mỗi thẻ chỉ được dựng khi mở lần đầu; đóng bảng là ẩn đi, nên lần sau hiện ngay.
 
 Đổi ngôn ngữ hoặc nền có tác dụng ngay trong cửa sổ đang mở, giữ nguyên thẻ và nội dung đang nhập dở. Không ô nào bị tạo lại: đổi nền chỉ thay màu rồi vẽ một lần, dưới ảnh chụp nền cũ mờ dần trong 160 ms (đổi ngay nếu Windows tắt hiệu ứng). Tệp cấu hình được ghi sau đó 0,4 giây. Đo bằng `daukey-test do-nen` khi bảng đang mở.
