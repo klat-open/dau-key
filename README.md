@@ -1,4 +1,4 @@
-# Dấu Key 0.2.0 (bản thử)
+# Dấu Key 0.2.1 (bản thử)
 
 - [Đặc tả](docs/DAC-TA.md)
 - `core/`: lõi gõ tiếng Việt (Rust, không gọi API hệ điều hành).

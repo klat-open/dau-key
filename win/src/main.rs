@@ -207,7 +207,7 @@ impl App {
             if clip::busy() { return false; }
             self.clip_old = Some(clip::get());
         }
-        if !clip::set_text(ins) { return false; }
+        if !clip::set_text(&ins.replace('\n', "\r\n")) { return false; }
         unsafe { SetTimer(self.hwnd, clip::RESTORE, 600, 0); }
         true
     }

@@ -1,19 +1,41 @@
 //! Bảng gõ tắt: mảng sắp xếp, tra nhị phân.
 use alloc::{format, string::String, vec::Vec};
 
+/// Nội dung nhiều dòng thành một dòng trong tệp. Dấu "\" đứng ngay trước "\n" được nhân đôi để đọc lại đúng như cũ.
+fn escape(v: &str) -> String {
+    let (mut o, mut run) = (String::new(), 0);
+    for c in v.chars() {
+        if matches!(c, 'n' | '\n') { for _ in 0..run { o.push('\\'); } }
+        run = if c == '\\' { run + 1 } else { 0 };
+        if c == '\n' { o += "\\n" } else { o.push(c) }
+    }
+    o
+}
+fn unescape(v: &str) -> String {
+    let (mut o, mut run) = (String::new(), 0);
+    for c in v.chars() {
+        if c == 'n' && run > 0 {
+            o.truncate(o.len() - run + run / 2);
+            o.push(if run % 2 == 1 { '\n' } else { 'n' });
+        } else { o.push(c); }
+        run = if c == '\\' { run + 1 } else { 0 };
+    }
+    o
+}
+
 #[derive(Default, Clone)]
 pub struct MacroTable { pub items: Vec<(String, String)> }
 
 impl MacroTable {
     /// Mỗi dòng "viết tắt=nội dung" hoặc "viết tắt:nội dung" (kiểu UniKey, EVKey).
     /// Dòng bắt đầu bằng ';' là chú thích, trừ khi có dạng ";x=nội dung" không có dấu cách.
-    /// "\n" trong nội dung là xuống dòng.
+    /// "\n" trong nội dung là xuống dòng, "\\n" là đúng hai ký tự "\n".
     pub fn parse(text: &str) -> Self {
         let mut t = MacroTable { items: text.trim_start_matches('\u{feff}').lines().filter_map(|l| {
             let i = l.find(['=', ':'])?;
             let (k, v) = (l[..i].trim(), l[i + 1..].trim());
             if k.is_empty() || v.is_empty() || k.contains([' ', '\t']) { return None; }
-            Some((k.to_lowercase(), v.replace("\\n", "\n")))
+            Some((k.to_lowercase(), unescape(v)))
         }).collect() };
         t.tidy();
         t
@@ -25,13 +47,13 @@ impl MacroTable {
         self.items.dedup_by(|a, b| a.0 == b.0);
     }
     pub fn text(&self) -> String {
-        self.items.iter().map(|(k, v)| format!("{k}={}\r\n", v.replace('\n', "\\n"))).collect()
+        self.items.iter().map(|(k, v)| format!("{k}={}\r\n", escape(v))).collect()
     }
-    /// false: chữ viết tắt trống, có dấu cách hoặc có dấu "=" ":".
+    /// `v` là nội dung thật, có thể có nhiều dòng. false: chữ viết tắt trống, có dấu cách hoặc có dấu "=" ":".
     pub fn set(&mut self, k: &str, v: &str) -> bool {
         let k = k.trim().to_lowercase();
         if k.is_empty() || v.trim().is_empty() || k.contains([' ', '=', ':']) { return false; }
-        self.items.push((k, v.trim().replace("\\n", "\n")));
+        self.items.push((k, v.trim().replace("\r\n", "\n")));
         self.tidy();
         true
     }

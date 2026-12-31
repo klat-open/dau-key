@@ -1,4 +1,4 @@
-DẤU KEY 0.2.0 - BẢN THỬ
+DẤU KEY 0.2.1 - BẢN THỬ
 
 CHẠY
   Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.
@@ -18,6 +18,8 @@ TỐC KÝ (bật ở thẻ "Tốc ký")
 CẤU HÌNH RIÊNG CHO ỨNG DỤNG (thẻ "Ứng dụng")
   Chọn hoặc nhập tên tệp .exe, chọn chế độ, kiểu gõ, bảng mã, cách gửi chữ, bấm Lưu.
   Ứng dụng gõ bị sai chữ: thử đổi "Cách gửi chữ".
+
+GÕ TẮT (thẻ "Gõ tắt"): nội dung có thể gồm nhiều dòng, nhấn Enter để xuống dòng.
 
 SAO LƯU: thẻ "Hệ thống", "Sao lưu mọi cài đặt" ghi cài đặt và gõ tắt vào một tệp.
 

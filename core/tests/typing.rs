@@ -337,3 +337,15 @@ fn rtf() {
     for i in 0..src.len() { rtf::convert_rtf(&src[..i], None, Charset::Unicode, Case::Keep, false); }
     rtf::convert_rtf("{\\rtf1 \\bin99999 x\\u", None, Charset::Unicode, Case::Keep, false);
 }
+
+#[test]
+fn multiline_macros() {
+    let mut t = MacroTable::default();
+    let all = ["Dòng 1\nDòng 2\n\nHết", "C:\\new\\name", "a\\\nb", "\\\\n\\\\\nn", "x\\"];
+    for (i, v) in all.iter().enumerate() { assert!(t.set(&format!("k{i}"), v)); }
+    assert_eq!(t.text().lines().count(), all.len());
+    assert_eq!(MacroTable::parse(&t.text()).items, t.items);
+    assert!(t.set("w", "một\r\nhai"));
+    assert_eq!(t.expand("w", true).unwrap(), "một\nhai");
+    assert_eq!(MacroTable::parse("a=x\\ny").items[0].1, "x\ny");
+}

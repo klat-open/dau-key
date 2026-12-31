@@ -2,6 +2,7 @@
 //!   daukey-test tu-kiem [ms]    gõ vào ô chữ của chính công cụ
 //!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
 //!   daukey-test go "phím" "kết quả"         gõ một chuỗi bất kỳ vào ô chữ của công cụ
+//!   daukey-test nhieu-dong "phím" "dòng 1|dòng 2"  như go, trong ô nhiều dòng
 //!   daukey-test vung-chon F9 "chữ" "kết quả"  chọn hết rồi nhấn Ctrl+Shift+F9
 //!   daukey-test dinh-dang F9    chuyển mã vùng chọn có định dạng trong ô RichEdit
 //!   daukey-test van-ban [ms]    gõ vào ứng dụng đang mở (có 5 giây để bấm vào đó)
@@ -175,6 +176,17 @@ fn main() {
             typed(&a[2], 5);
             pump(300);
             check(read_edit().trim_end(), &a[3]);
+        }
+        // Như "go", trong ô nhiều dòng; "|" là xuống dòng.
+        "nhieu-dong" => {
+            own_window(false);
+            unsafe {
+                EDIT = CreateWindowExW(0, w("EDIT").as_ptr(), w("").as_ptr(), 0x5080_1044, 5, 40, 770, 90, GetForegroundWindow(), 0, 0, 0);
+                SetFocus(EDIT);
+            }
+            typed(&a[2], 5);
+            pump(1000);
+            check(read_edit().trim_end().replace("\r\n", "|").as_str(), &a[3]);
         }
         "vung-chon" => {
             own_window(false);

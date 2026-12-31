@@ -154,17 +154,17 @@ fn build() {
         for (i, f) in [F::Macros, F::MacrosAlways, F::MacrosCase].into_iter().enumerate() { flag(1, f, 20, 48 + 24 * i as i32, 280); }
         for (i, f) in [F::Chat, F::Symbols].into_iter().enumerate() { flag(1, f, 310, 48 + 24 * i as i32, 315); }
         label(1, t("Viết tắt", "Short"), [20, 128, 100, 18]);
-        label(1, t("Nội dung (\\n là xuống dòng)", "Expands to (\\n = new line)"), [130, 128, 300, 18]);
+        label(1, t("Nội dung (nhấn Enter để xuống dòng)", "Expands to (press Enter for a new line)"), [130, 128, 380, 18]);
         edit(1, SHORT, [20, 146, 100, 24]);
-        edit(1, FULL, [130, 146, 380, 24]);
+        area(1, FULL, [130, 146, 380, 84]);
         button(1, t("Thêm / Sửa", "Add / Update"), ADD, [520, 145, 100, 26]);
-        make(1, "LISTBOX", "", 0x21_0181, 0x200, LIST, [20, 180, 490, 244]);
+        make(1, "LISTBOX", "", 0x21_0181, 0x200, LIST, [20, 240, 490, 184]);
         SendMessageW(GetDlgItem(d, LIST), 0x192, 1, &72i32 as *const i32 as isize);
-        button(1, t("Xóa", "Delete"), DEL, [520, 180, 100, 26]);
-        button(1, t("Nhập tệp...", "Import..."), IMPORT, [520, 226, 100, 26]);
-        button(1, t("Xuất tệp...", "Export..."), EXPORT, [520, 256, 100, 26]);
-        button(1, t("Đổi tệp...", "Other file..."), MACRO_FILE, [520, 302, 100, 26]);
-        make(1, "STATIC", "", 0x4000, 0, MACRO_NAME, [520, 334, 105, 18]);
+        button(1, t("Xóa", "Delete"), DEL, [520, 175, 100, 26]);
+        button(1, t("Nhập tệp...", "Import..."), IMPORT, [520, 240, 100, 26]);
+        button(1, t("Xuất tệp...", "Export..."), EXPORT, [520, 270, 100, 26]);
+        button(1, t("Đổi tệp...", "Other file..."), MACRO_FILE, [520, 312, 100, 26]);
+        make(1, "STATIC", "", 0x4000, 0, MACRO_NAME, [520, 344, 105, 18]);
 
         // Tốc ký
         flag(2, F::Shorthand, 20, 48, 600);
@@ -248,7 +248,7 @@ fn build() {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 336, 600, 18]);
-        label(7, "Dấu Key 0.2.0  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.2.1  •  MIT License", [20, 400, 400, 18]);
 
         button(99, t("Thoát Dấu Key", "Exit Dấu Key"), QUIT, [20, 442, 120, 28]);
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
@@ -310,7 +310,7 @@ fn fill(id: i32, page: usize, rows: &[Vec<u16>]) {
     unsafe { ShowWindow(item(id), if ui(|u| u.page) == page { 5 } else { 0 }); }
 }
 fn fill_macros() {
-    let rows = app(|a| a.eng.table.items.iter().map(|(k, v)| w(&format!("{k}\t{}", v.replace('\n', "\\n")))).collect::<Vec<_>>()).unwrap_or_default();
+    let rows = app(|a| a.eng.table.items.iter().map(|(k, v)| w(&format!("{k}\t{}", v.replace('\n', " ¶ ")))).collect::<Vec<_>>()).unwrap_or_default();
     fill(LIST, PAGE_MACROS, &rows);
 }
 fn fill_rules() {
@@ -433,7 +433,7 @@ fn command(id: i32, code: usize) {
         }
         (LIST, 1) => {
             let i = msg(LIST, 0x188, 0, 0);
-            if let Some(Some((k, v))) = app(|a| a.eng.table.items.get(i as usize).cloned()) { put(SHORT, &k); put(FULL, &v.replace('\n', "\\n")); }
+            if let Some(Some((k, v))) = app(|a| a.eng.table.items.get(i as usize).cloned()) { put(SHORT, &k); put(FULL, &v.replace('\n', "\r\n")); }
         }
         // Enter trong ô nhập gửi lệnh 1.
         (ADD | 1, 0) if ui(|u| u.page) == PAGE_MACROS => {

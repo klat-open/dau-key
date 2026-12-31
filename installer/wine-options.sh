@@ -36,6 +36,10 @@ go "tieng_viet=0;ung_dung=$E,viet,,," go "tieengs " "tiếng"
 go "ung_dung=$E,tat,,," go "tieengs " "tieengs"
 go "ung_dung_loai_tru=$E" go "tieengs " "tieengs"
 go "" dinh-dang F9
+cp gotat.txt gotat.cu; printf 'ck=Dòng một\\nDòng hai\r\n' >> gotat.txt
+go "ung_dung=$E,,,,clipboard" nhieu-dong "ck " "Dòng một|Dòng hai"
+go "" nhieu-dong "ck " "Dòng một|Dòng hai"
+mv gotat.cu gotat.txt
 go "sua_hoi_nga=1" go "nhuwngr Mooir nghir " "những Mỗi nghỉ"
 go "viet_tat_chat=1;ky_hieu=1" go "dc \\alpha \\leq " "được α ≤"
 go "bang_ma=vps" go "aas " "$(python3 -c 'print(bytes([0xc3]).decode("cp1252"))')"

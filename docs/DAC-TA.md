@@ -174,7 +174,7 @@ Chuyển tệp .rtf và chuyển vùng chọn hoặc clipboard có định dạn
 
 ## 5. Gõ tắt
 
-Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển hoặc bằng tay. Mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`; `\n` trong nội dung là xuống dòng. Nhập được tệp gõ tắt dạng `viết tắt:nội dung` của UniKey. Tệp `vknt.aut` của VietKey chưa đọc được.
+Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển hoặc bằng tay. Mỗi dòng `viết tắt=nội dung` hoặc `viết tắt:nội dung`; Trong bảng điều khiển, nội dung soạn được bằng nhiều dòng: nhấn Enter để xuống dòng. Trong tệp, mỗi mục nằm trên một dòng: `\n` là xuống dòng, `\\n` là đúng hai ký tự `\n`. Nhập được tệp gõ tắt dạng `viết tắt:nội dung` của UniKey. Tệp `vknt.aut` của VietKey chưa đọc được.
 
 1. Chữ bung ra khi gõ dấu cách, Enter, Tab hoặc dấu câu. Phím đó được gửi sau khi chữ đã thay xong, trong cùng một lần gửi.
 2. `vn`, `Vn`, `VN` cho ra nguyên văn, hoa chữ đầu, hoa toàn bộ. Tắt được.
@@ -185,6 +185,8 @@ Bảng gõ tắt nằm trong `gotat.txt`, sửa trong bảng điều khiển ho�
 
 7. Hai bảng có sẵn, mặc định tắt: viết tắt khi nhắn tin (`dc`, `ntn`) và ký hiệu theo tên LaTeX (`\alpha` thành α). Mục trùng trong bảng của người dùng được ưu tiên.
 8. Đổi được sang tệp gõ tắt khác trong bảng điều khiển.
+
+9. Xuống dòng được gửi như phím Enter, nên ứng dụng trò chuyện có thể gửi tin ngay ở dòng đầu, còn Excel chuyển sang ô dưới. Với ứng dụng đó, chọn "Qua clipboard" ở mục 6.1 để dán cả đoạn một lần.
 
 Mục tiêu: tra bảng 10.000 mục dưới 1 ms (chưa đo). Gõ tắt riêng theo ứng dụng: chưa có.
 
@@ -228,7 +230,7 @@ Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp 
 | Thẻ | Nội dung |
 | --- | --- |
 | Gõ chữ | Kiểu gõ, bảng mã, chính tả, vị trí dấu, danh sách từ giữ nguyên |
-| Gõ tắt | Thêm, sửa, xóa, nhập, xuất, đổi tệp gõ tắt; bảng viết tắt và ký hiệu có sẵn |
+| Gõ tắt | Thêm, sửa (nội dung nhiều dòng), xóa, nhập, xuất, đổi tệp gõ tắt; bảng viết tắt và ký hiệu có sẵn |
 | Tốc ký | Bật toàn bộ hoặc từng phần, bảng quy tắc, ô gõ thử |
 | Phím tắt | 18 chức năng; phím trùng bị từ chối |
 | Ứng dụng | Nhớ Anh/Việt theo ứng dụng, cấu hình riêng (mục 6.1), gửi qua clipboard |
@@ -360,9 +362,9 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 
 | Tầng | Nội dung | Kết quả ngày 31/12/2026 |
 | --- | --- | --- |
-| Lõi | 25 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
+| Lõi | 26 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
-| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn | 25 phép thử, sai 0 |
+| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 27 phép thử, sai 0 |
 | Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, lưu và xóa cấu hình riêng, sao lưu, khôi phục | Đạt |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
 | Chưa thử | Nhớ Anh/Việt khi chuyển qua lại giữa các ứng dụng, chuyển tệp bằng hộp chọn tệp, chạy với quyền quản trị, nhập, xuất và đổi tệp gõ tắt, nhận ứng dụng Windows Store, tiếng bíp | Đã viết |
