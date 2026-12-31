@@ -10,11 +10,12 @@ mod api;
 mod clip;
 mod config;
 mod panel;
+mod theme;
 mod rivals;
 mod rt;
 use api::*;
 use daukey_core::{hotkeys::{self, Hotkey}, Action, Charset, Engine, Method};
-use config::{Config, Rule, F, OFF, SUGGEST_FIX};
+use config::{name, Config, Rule, F, OFF, SUGGEST_FIX};
 use alloc::{format, string::String, vec::Vec};
 use core::cell::RefCell;
 
@@ -254,7 +255,8 @@ impl App {
             d.msg = WM_TRAY;
             let vi = self.viet;
             d.icon = self.icons[vi as usize];
-            let tip = w(if vi { "Dấu Key: tiếng Việt" } else { "Dấu Key: tiếng Anh" });
+            let tip = w(match (vi, self.cfg.on(F::English)) {
+                (true, false) => "Dấu Key: tiếng Việt", (false, false) => "Dấu Key: tiếng Anh", (true, true) => "Dấu Key: Vietnamese", _ => "Dấu Key: English" });
             d.tip[..tip.len()].copy_from_slice(&tip);
             Shell_NotifyIconW(op, &mut d);
         }
@@ -382,8 +384,8 @@ fn menu(hwnd: H) {
         add(m, 0, 11, &hk(t("Bảng điều khiển...", "Control panel..."), 5));
         AppendMenuW(m, 0x800, 0, core::ptr::null());
         add(m, if viet { 8 } else { 0 }, 1, &hk(t("Gõ tiếng Việt", "Type Vietnamese"), 0));
-        for (i, x) in Method::LIST.iter().enumerate() { add(ms, if x.0 == method { 8 } else { 0 }, 100 + i, x.2); }
-        for (i, x) in Charset::ALL.iter().enumerate() { add(cset, if x.0 == cs { 8 } else { 0 }, 200 + i, &x.2.replace('&', "&&")); }
+        for (i, x) in Method::LIST.iter().enumerate() { add(ms, if x.0 == method { 8 } else { 0 }, 100 + i, name(x.2, flags[F::English as usize])); }
+        for (i, x) in Charset::ALL.iter().enumerate() { add(cset, if x.0 == cs { 8 } else { 0 }, 200 + i, &name(x.2, flags[F::English as usize]).replace('&', "&&")); }
         add(m, 0x10, ms as usize, t("Kiểu gõ", "Input method"));
         add(m, 0x10, cset as usize, t("Bảng mã", "Charset"));
         AppendMenuW(m, 0x800, 0, core::ptr::null());
@@ -393,6 +395,7 @@ fn menu(hwnd: H) {
         add(m, 0, 5, &hk(t("Chuyển mã...", "Converter..."), 6));
         AppendMenuW(m, 0x800, 0, core::ptr::null());
         add(m, if autostart() { 8 } else { 0 }, 6, t("Khởi động cùng Windows", "Start with Windows"));
+        add(m, 0, 8, t("English interface", "Giao diện tiếng Việt"));
         add(m, 0, 7, t("Thoát", "Exit"));
         SetMenuDefaultItem(m, 0, 1);
         let mut p = POINT::default();
@@ -406,6 +409,7 @@ fn menu(hwnd: H) {
         1 => act(0), 2 => act(2), 3 => act(13), 4 => act(4), 5 => act(6), 11 => act(5),
         6 => { set_autostart(!autostart()); panel::changed(); }
         7 => unsafe { PostQuitMessage(0) },
+        8 => panel::switch_language(),
         100..=199 => { app(|a| { a.cfg.method = Method::LIST[id - 100].0; a.apply(); }); panel::changed(); }
         200..=299 => { app(|a| { a.cfg.charset = Charset::ALL[id - 200].0; a.apply(); }); panel::changed(); }
         _ => {}
@@ -462,7 +466,7 @@ fn run() {
             if h != 0 { AllowSetForegroundWindow(u32::MAX); PostMessageW(h, WM_ACTION, 5, 0); }
             return;
         }
-        if !rivals::resolve() { return; }
+        if !rivals::resolve(Config::load().on(F::English)) { return; }
         let inst = GetModuleHandleW(core::ptr::null());
         let class = w("DauKey");
         let wc = WNDCLASS { style: 0, proc_: wndproc, ce: 0, we: 0, inst, icon: LoadIconW(inst, 1), cursor: LoadCursorW(0, 32512), bg: 16, menu: core::ptr::null(), name: class.as_ptr() };
@@ -473,6 +477,7 @@ fn run() {
             // Bản mới chờ bản này nhả khóa. Người dùng từ chối thì chạy với quyền thường.
             if rt::open("runas", &rt::exe_path(), REPLACE) { return; }
         }
+        theme::menus(cfg.theme);
         let mut eng = Engine::new(cfg.options(&Rule::default()));
         eng.table = cfg.macros();
         eng.extra = cfg.extra();

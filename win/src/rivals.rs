@@ -79,24 +79,26 @@ fn ask(text: &str, flags: u32) -> i32 {
 }
 
 /// Trả về false nếu người dùng chọn không khởi động.
-pub fn resolve() -> bool {
+pub fn resolve(en: bool) -> bool {
+    let t = |vi: &'static str, e: &'static str| if en { e } else { vi };
     let found = find();
     if found.is_empty() { return true; }
     // Yes / No / Cancel
-    match ask(&format!("Đang có bộ gõ khác chạy:\n\n{}\n\nHai bộ gõ chạy cùng lúc sẽ làm chữ bị lặp hoặc mất dấu.\n\n\
-        Yes: đóng các bộ gõ này rồi tiếp tục\nNo: giữ nguyên và vẫn tiếp tục\nCancel: thoát Dấu Key", names(&found)), 0x33) {
+    match ask(&format!("{}\n\n{}\n\n{}", t("Đang có bộ gõ khác chạy:", "Another input method is running:"), names(&found),
+        t("Hai bộ gõ chạy cùng lúc sẽ làm chữ bị lặp hoặc mất dấu.\n\nYes: đóng các bộ gõ này rồi tiếp tục\nNo: giữ nguyên và vẫn tiếp tục\nCancel: thoát Dấu Key",
+          "Two input methods at once cause repeated letters or lost marks.\n\nYes: close them and continue\nNo: leave them and continue\nCancel: exit Dấu Key")), 0x33) {
         6 => {}
         7 => return true,
         _ => return false,
     }
     let left: Vec<Rival> = found.into_iter().filter(|r| !close_gently(r.pid)).collect();
     if left.is_empty() { return true; }
-    if ask(&format!("Chưa đóng được:\n\n{}\n\nBuộc dừng các chương trình này? Cài đặt chưa lưu của chúng có thể bị mất.",
-        names(&left)), 0x134) == 6 {
+    if ask(&format!("{}\n\n{}\n\n{}", t("Chưa đóng được:", "Still running:"), names(&left),
+        t("Buộc dừng các chương trình này? Cài đặt chưa lưu của chúng có thể bị mất.", "Force them to stop? Their unsaved settings may be lost.")), 0x134) == 6 {
         let stuck: Vec<Rival> = left.into_iter().filter(|r| !force(r.pid)).collect();
         if !stuck.is_empty() {
-            ask(&format!("Windows không cho phép đóng:\n\n{}\n\nCó thể chúng chạy với quyền Admin. Hãy tự thoát chúng từ khay hệ thống.",
-                names(&stuck)), 0x30);
+            ask(&format!("{}\n\n{}\n\n{}", t("Windows không cho phép đóng:", "Windows did not allow closing:"), names(&stuck),
+                t("Có thể chúng chạy với quyền Admin. Hãy tự thoát chúng từ khay hệ thống.", "They may be running as administrator. Please exit them from the system tray.")), 0x30);
         }
     }
     true

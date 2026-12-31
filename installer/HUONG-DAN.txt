@@ -1,4 +1,4 @@
-DẤU KEY 0.2.1 - BẢN THỬ
+DẤU KEY 0.3.0 - BẢN THỬ
 
 CHẠY
   Mở daukey.exe: bảng điều khiển hiện ra, mọi thay đổi có tác dụng ngay.
@@ -21,7 +21,8 @@ CẤU HÌNH RIÊNG CHO ỨNG DỤNG (thẻ "Ứng dụng")
 
 GÕ TẮT (thẻ "Gõ tắt"): nội dung có thể gồm nhiều dòng, nhấn Enter để xuống dòng.
 
-SAO LƯU: thẻ "Hệ thống", "Sao lưu mọi cài đặt" ghi cài đặt và gõ tắt vào một tệp.
+NHẬP, XUẤT CẤU HÌNH: thẻ "Nhập / Xuất". Một tệp chứa mọi cài đặt và gõ tắt, chép sang máy khác dùng được.
+NGÔN NGỮ, NỀN SÁNG/TỐI: ở hàng dưới cùng của bảng điều khiển.
 
 THỬ TỰ ĐỘNG (cần Windows 10 trở lên)
   Tải daukey-test.exe, mở Command Prompt trong thư mục chứa nó.

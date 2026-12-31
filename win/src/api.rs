@@ -21,18 +21,27 @@ pub type W = *const u16;
     pub iflags: u32, pub guid: [u8; 16], pub balloon: H }
 #[repr(C)] pub struct PROCESSENTRY32W { pub size: u32, pub usage: u32, pub pid: u32, pub heap: usize, pub module: u32,
     pub threads: u32, pub parent: u32, pub pri: i32, pub flags: u32, pub exe: [u16; 260] }
-#[repr(C)] pub struct RECT { pub l: i32, pub t: i32, pub r: i32, pub b: i32 }
+#[repr(C)] #[derive(Clone, Copy, Default)] pub struct RECT { pub l: i32, pub t: i32, pub r: i32, pub b: i32 }
 
 pub type HookProc = unsafe extern "system" fn(i32, usize, isize) -> isize;
 pub type EnumProc = unsafe extern "system" fn(H, isize) -> i32;
 
 #[repr(C)] pub struct TCITEM { pub mask: u32, pub state: u32, pub smask: u32, pub text: W, pub max: i32, pub image: i32, pub l: isize }
 #[repr(C)] pub struct NMHDR { pub from: H, pub id: usize, pub code: i32 }
+#[repr(C)] pub struct NMCUSTOMDRAW { pub hdr: NMHDR, pub stage: u32, pub dc: H, pub rc: RECT, pub item: usize, pub state: u32, pub l: isize }
+#[repr(C)] #[derive(Default)] pub struct PAINTSTRUCT { pub dc: H, pub erase: i32, pub rc: RECT, pub restore: i32, pub inc: i32, pub res: [u8; 32] }
+pub type SubclassProc = unsafe extern "system" fn(H, u32, usize, isize, usize, usize) -> isize;
 #[repr(C)] pub struct OPENFILENAME { pub size: u32, pub owner: H, pub inst: H, pub filter: W, pub cf: *mut u16, pub cfn: u32, pub fi: u32,
     pub file: *mut u16, pub n: u32, pub title: *mut u16, pub nt: u32, pub dir: W, pub caption: W, pub flags: u32, pub fo: u16, pub fe: u16,
     pub ext: W, pub data: isize, pub hook: usize, pub templ: W, pub r1: usize, pub r2: u32, pub ex: u32 }
 pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
-#[link(name = "comctl32")] extern "system" { pub fn InitCommonControls(); }
+#[link(name = "comctl32")] extern "system" {
+    pub fn InitCommonControls();
+    pub fn SetWindowSubclass(h: H, f: SubclassProc, id: usize, data: usize) -> i32;
+    pub fn DefSubclassProc(h: H, m: u32, w: usize, l: isize) -> isize;
+}
+#[link(name = "uxtheme")] extern "system" { pub fn SetWindowTheme(h: H, app: W, ids: W) -> i32; }
+#[link(name = "ntdll")] extern "system" { pub fn RtlGetVersion(v: *mut u32) -> i32; }
 #[link(name = "comdlg32")] extern "system" {
     pub fn GetOpenFileNameW(o: *mut OPENFILENAME) -> i32;
     pub fn GetSaveFileNameW(o: *mut OPENFILENAME) -> i32;
@@ -101,10 +110,26 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn IsDialogMessageW(h: H, m: *const MSG) -> i32;
     pub fn AdjustWindowRect(r: *mut RECT, s: u32, menu: i32) -> i32;
     pub fn GetClassNameW(h: H, p: *mut u16, n: i32) -> i32;
+    pub fn GetClientRect(h: H, r: *mut RECT) -> i32;
+    pub fn GetWindowRect(h: H, r: *mut RECT) -> i32;
+    pub fn MapWindowPoints(a: H, b: H, p: *mut POINT, n: u32) -> i32;
+    pub fn InvalidateRect(h: H, r: *const RECT, erase: i32) -> i32;
+    pub fn BeginPaint(h: H, p: *mut PAINTSTRUCT) -> H;
+    pub fn EndPaint(h: H, p: *const PAINTSTRUCT) -> i32;
+    pub fn FillRect(d: H, r: *const RECT, b: H) -> i32;
+    pub fn FrameRect(d: H, r: *const RECT, b: H) -> i32;
+    pub fn DrawFocusRect(d: H, r: *const RECT) -> i32;
+    pub fn DrawTextW(d: H, t: W, n: i32, r: *mut RECT, f: u32) -> i32;
+    pub fn GetFocus() -> H;
+    pub fn GetWindow(h: H, c: u32) -> H;
+    pub fn GetWindowLongW(h: H, i: i32) -> i32;
+    pub fn SetWindowPos(h: H, after: H, x: i32, y: i32, w: i32, hh: i32, f: u32) -> i32;
     pub fn SetWinEventHook(a: u32, b: u32, m: H, f: WinEventProc, p: u32, t: u32, fl: u32) -> H;
 }
 #[link(name = "kernel32")] extern "system" {
     pub fn LoadLibraryW(n: W) -> H;
+    /// `n`: con trỏ tới tên, hoặc số thứ tự.
+    pub fn GetProcAddress(m: H, n: usize) -> usize;
     pub fn GetModuleHandleW(n: W) -> H;
     pub fn OpenProcess(a: u32, i: i32, pid: u32) -> H;
     pub fn CloseHandle(h: H) -> i32;
@@ -145,6 +170,15 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
 }
 #[link(name = "gdi32")] extern "system" {
     pub fn GetDeviceCaps(d: H, i: i32) -> i32;
+    pub fn CreateSolidBrush(c: u32) -> H;
+    pub fn CreatePen(s: i32, n: i32, c: u32) -> H;
+    pub fn SelectObject(d: H, o: H) -> H;
+    pub fn DeleteObject(o: H) -> i32;
+    pub fn Polyline(d: H, p: *const POINT, n: i32) -> i32;
+    pub fn SetTextColor(d: H, c: u32) -> u32;
+    pub fn SetBkColor(d: H, c: u32) -> u32;
+    pub fn SetBkMode(d: H, m: i32) -> i32;
+    pub fn ExcludeClipRect(d: H, l: i32, t: i32, r: i32, b: i32) -> i32;
     pub fn CreateFontW(h: i32, w: i32, e: i32, o: i32, wt: i32, i: u32, u: u32, s: u32, c: u32, op: u32, cp: u32, q: u32, p: u32, n: W) -> H;
 }
 #[link(name = "advapi32")] extern "system" {
@@ -152,6 +186,7 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn RegSetValueExW(k: H, n: W, r: u32, t: u32, d: *const u8, l: u32) -> i32;
     pub fn RegDeleteValueW(k: H, n: W) -> i32;
     pub fn RegQueryValueExW(k: H, n: W, r: usize, t: *mut u32, d: *mut u8, l: *mut u32) -> i32;
+    pub fn RegGetValueW(k: H, sub: W, n: W, f: u32, t: *mut u32, p: *mut u32, len: *mut u32) -> i32;
     pub fn RegCloseKey(k: H) -> i32;
 }
 

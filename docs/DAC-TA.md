@@ -225,7 +225,9 @@ Mỗi ứng dụng, nhận theo tên tệp chạy, có bốn lựa chọn. Lựa
 
 ### 7.1 Bảng điều khiển
 
-Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh; riêng tên các tác dụng ở thẻ "Kiểu gõ riêng" chỉ có tiếng Việt.
+Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút cạnh "Thoát Dấu Key" hoặc trong menu chuột phải. Bộ cài hỏi ngôn ngữ khi bắt đầu, và Dấu Key dùng ngôn ngữ đó ở lần chạy đầu.
+
+Nền có ba lựa chọn: theo hệ thống (mặc định), sáng, tối. "Theo hệ thống" đọc cài đặt nền ứng dụng của Windows 10 trở lên và đổi theo ngay khi Windows đổi; Windows cũ hơn dùng nền sáng. Hộp thông báo của Windows luôn có nền sáng.
 
 | Thẻ | Nội dung |
 | --- | --- |
@@ -236,7 +238,8 @@ Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp 
 | Ứng dụng | Nhớ Anh/Việt theo ứng dụng, cấu hình riêng (mục 6.1), gửi qua clipboard |
 | Chuyển mã | Chuyển đoạn chữ, clipboard hoặc tệp .txt, .rtf; đổi chữ hoa, chữ thường, bỏ dấu; tự nhận biết bảng mã nguồn |
 | Kiểu gõ riêng | Gán phím cho 22 tác dụng |
-| Hệ thống | Khởi động cùng Windows, âm báo, ngôn ngữ, quyền quản trị, kiểm tra bộ gõ khác, sao lưu và khôi phục mọi cài đặt vào một tệp, đặt lại mặc định |
+| Hệ thống | Khởi động cùng Windows, âm báo, ngôn ngữ, quyền quản trị, kiểm tra bộ gõ khác, đặt lại mặc định |
+| Nhập / Xuất | Nhập và xuất cấu hình, gõ tắt bằng một tệp (mục 7.5) |
 
 ### 7.2 Biểu tượng cạnh đồng hồ
 
@@ -284,6 +287,16 @@ Khi khởi động, Dấu Key tìm UniKey, EVKey, OpenKey, GoTiengViet, Vietkey,
 3. Chỉ buộc dừng khi người dùng đồng ý lần nữa.
 4. Nếu Windows không cho phép, hướng dẫn người dùng tự thoát bộ gõ kia.
 
+### 7.5 Nhập và xuất
+
+Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất và khi nhập: tùy chọn chung, phím tắt, cấu hình riêng cho ứng dụng, kiểu gõ riêng, danh sách từ giữ nguyên, bảng gõ tắt.
+
+1. Phần không chọn hoặc không có trong tệp thì giữ như đang dùng.
+2. Gõ tắt được gộp vào bảng hiện có; mục trùng lấy theo tệp. Có tùy chọn xóa bảng cũ trước.
+3. Trước khi nhập, Dấu Key liệt kê các phần sẽ thay và ghi cấu hình đang dùng vào `truoc-khi-nhap.txt` trong thư mục cấu hình. Nhập lại tệp này để quay về.
+4. Nhập được `daukey.ini`, tệp sao lưu của bản 0.2, và tệp chỉ có gõ tắt, gồm tệp của UniKey.
+5. Không có trong tệp: đường dẫn tệp gõ tắt và tùy chọn khởi động cùng Windows, vì chúng thuộc riêng từng máy.
+
 ## 8. Cấu hình
 
 | Bản | Vị trí |
@@ -326,6 +339,7 @@ Khi khởi động, Dấu Key tìm UniKey, EVKey, OpenKey, GoTiengViet, Vietkey,
 | `ky_hieu` | Bảng ký hiệu có sẵn | 0 |
 | `bao_sai` | Phát tiếng bíp khi từ có dấu sai chính tả | 0 |
 | `quyen_admin` | Luôn chạy với quyền quản trị | 0 |
+| `nen` | Nền: `he_thong`, `sang`, `toi` | `he_thong` |
 | `tep_go_tat` | Tệp gõ tắt đang dùng | `gotat.txt` |
 | `ung_dung` | Cấu hình riêng, dạng `tên.exe,chế độ,kiểu gõ,bảng mã,cách gửi`, cách nhau bằng dấu gạch đứng | Xem mục 6.1 |
 | `chuyen_tu`, `chuyen_sang`, `chuyen_chu` | Lựa chọn gần nhất của công cụ chuyển mã | 0 |
@@ -365,9 +379,9 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 | Lõi | 26 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
 | Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 27 phép thử, sai 0 |
-| Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, lưu và xóa cấu hình riêng, sao lưu, khôi phục | Đạt |
+| Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, đổi nền, lưu và xóa cấu hình riêng, nhập và xuất từng phần, nhập tệp gõ tắt UniKey | Đạt |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
-| Chưa thử | Nhớ Anh/Việt khi chuyển qua lại giữa các ứng dụng, chuyển tệp bằng hộp chọn tệp, chạy với quyền quản trị, nhập, xuất và đổi tệp gõ tắt, nhận ứng dụng Windows Store, tiếng bíp | Đã viết |
+| Chưa thử | Nhớ Anh/Việt khi chuyển qua lại giữa các ứng dụng, chuyển tệp bằng hộp chọn tệp, chạy với quyền quản trị, đổi tệp gõ tắt, nền tối trên Windows thật, nhận ứng dụng Windows Store, tiếng bíp | Đã viết |
 | Ứng dụng thật | Excel, Chrome, Google Docs, IntelliJ, VS Code, Word, Photoshop trên Windows 11 | Chưa chạy |
 | Linux | Ubuntu và bản phân phối khác trên máy ảo VMware | Để sau |
 
@@ -457,7 +471,8 @@ Bảng tổng hợp từ tài liệu công khai của từng bộ gõ, đọc ng
 | Chạy với quyền quản trị | | ● | | | | Có |
 | Khởi động cùng Windows, bảng điều khiển khi mở | ● | ● | | ● | ● | Có |
 | Cảnh báo bộ gõ khác | | | ● | | | Có, kèm đóng an toàn |
-| Sao lưu và khôi phục | | | ● | | | Có |
+| Sao lưu và khôi phục | | | ● | | | Có, theo mục 7.5 |
+| Nền sáng, tối | | | | | | Có |
 | Kiểm tra bản mới | | | ● | | | Chưa |
 | Ký hiệu LaTeX | | | ● | | | Có |
 | Chế độ gạch chân, Vim | | | ● | | | Chưa |

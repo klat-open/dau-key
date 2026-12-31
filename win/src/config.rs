@@ -66,6 +66,16 @@ pub const FLAGS: [(&str, &str, &str, bool); 29] = [
     ("quyen_admin", "Luôn chạy với quyền quản trị (Windows sẽ hỏi mỗi lần mở)", "Always run as administrator (Windows asks each time)", false),
 ];
 
+/// Tên tiếng Anh của những tên trong lõi viết bằng tiếng Việt.
+const NAMES: [(&str, &str); 28] = [("Telex đơn giản", "Simple Telex"), ("Tự định nghĩa", "Custom"), ("Unicode tổ hợp (CP 1258)", "Unicode combining (CP 1258)"),
+    ("NCR thập phân (&#7879;)", "NCR decimal (&#7879;)"), ("NCR thập lục phân (&#x1EC7;)", "NCR hexadecimal (&#x1EC7;)"), ("Chuỗi C (\\x1EC7)", "C string (\\x1EC7)"),
+    ("Dấu sắc", "Acute tone (á)"), ("Dấu huyền", "Grave tone (à)"), ("Dấu hỏi", "Hook tone (ả)"), ("Dấu ngã", "Tilde tone (ã)"), ("Dấu nặng", "Dot tone (ạ)"),
+    ("Xóa dấu thanh", "Remove tone"), ("a thành â", "a to â"), ("e thành ê", "e to ê"), ("o thành ô", "o to ô"), ("Mũ cho â ê ô", "Circumflex: â ê ô"),
+    ("Móc cho ơ ư", "Horn: ơ ư"), ("Trăng cho ă", "Breve: ă"), ("Móc và trăng", "Horn and breve"), ("Móc, trăng, riêng thành ư", "Horn, breve, alone gives ư"),
+    ("d thành đ", "d to đ"), ("Gõ thẳng ă", "Type ă"), ("Gõ thẳng â", "Type â"), ("Gõ thẳng ê", "Type ê"), ("Gõ thẳng ô", "Type ô"), ("Gõ thẳng ơ", "Type ơ"),
+    ("Gõ thẳng ư", "Type ư"), ("Gõ thẳng đ", "Type đ")];
+pub fn name(s: &'static str, en: bool) -> &'static str { if en { NAMES.iter().find(|n| n.0 == s).map_or(s, |n| n.1) } else { s } }
+
 /// Cấu hình riêng của một ứng dụng. 0 luôn là "theo chung".
 #[derive(Clone, Default, PartialEq)]
 pub struct Rule {
@@ -89,7 +99,7 @@ impl Rule {
     pub fn count(col: usize) -> usize { [MODES.len(), Method::LIST.len() + 1, Charset::ALL.len() + 1, SENDS.len()][col] }
     pub fn label(col: usize, i: usize, en: bool) -> &'static str {
         let two = |x: (&str, &'static str, &'static str)| if en { x.2 } else { x.1 };
-        match (col, i) { (0, i) => two(MODES[i]), (3, i) => two(SENDS[i]), (_, 0) => two(MODES[0]), (1, i) => Method::LIST[i - 1].2, (_, i) => Charset::ALL[i - 1].2 }
+        match (col, i) { (0, i) => two(MODES[i]), (3, i) => two(SENDS[i]), (_, 0) => two(MODES[0]), (1, i) => name(Method::LIST[i - 1].2, en), (_, i) => name(Charset::ALL[i - 1].2, en) }
     }
     fn parse(t: &str) -> Option<Self> {
         let mut p = t.split(',').map(str::trim);
@@ -116,13 +126,15 @@ pub struct Config {
     pub keep: Vec<String>,
     /// Công cụ chuyển mã: nguồn (0 = tự nhận biết), đích, kiểu chữ.
     pub conv: [usize; 3],
+    /// Chỉ số trong THEMES.
+    pub theme: usize,
     pub first_run: bool,
     pub dir: String,
 }
 
 const SUGGEST: &str = "excel.exe chrome.exe msedge.exe brave.exe firefox.exe opera.exe vivaldi.exe coccoc.exe";
 const MACROS: &str = "; Mỗi dòng: viết tắt=nội dung\r\nvn=Việt Nam\r\nko=không\r\ndc=được\r\n";
-/// Ngăn cách phần cài đặt và bảng gõ tắt trong tệp sao lưu.
+/// Ngăn cách phần cài đặt và bảng gõ tắt trong tệp xuất.
 const BACKUP: &str = "[bang_go_tat]";
 const KEEP: &str = include_str!("keep.txt");
 
@@ -134,12 +146,51 @@ fn dir() -> String {
     }
     here
 }
+pub const THEMES: [(&str, &str, &str); 3] = [("he_thong", "Nền theo hệ thống", "System theme"), ("sang", "Nền sáng", "Light theme"), ("toi", "Nền tối", "Dark theme")];
+/// Các phần nhập và xuất được. Gõ tắt đứng cuối.
+pub const PARTS: [(&str, &str); 6] = [("Tùy chọn chung: kiểu gõ, bảng mã, chính tả, tốc ký, hệ thống", "General options: input method, charset, spelling, shorthand, system"),
+    ("Phím tắt", "Hotkeys"), ("Cấu hình riêng cho từng ứng dụng", "Per-application settings"), ("Kiểu gõ riêng", "Custom method"),
+    ("Danh sách từ giữ nguyên", "Words to keep"), ("Bảng gõ tắt", "Macros")];
+pub const MACRO_PART: usize = PARTS.len() - 1;
+pub type Parts = [bool; PARTS.len()];
+/// Phần chứa dòng `khóa=giá trị`. Đường dẫn tệp gõ tắt thuộc riêng từng máy nên không tính.
+fn part_of(line: &str) -> Option<usize> {
+    let k = line.split_once('=')?.0.trim();
+    match k {
+        "ung_dung" => Some(2),
+        "kieu_rieng" => Some(3),
+        "tu_giu_nguyen" => Some(4),
+        "kieu_go" | "bang_ma" | "chuyen_tu" | "chuyen_sang" | "chuyen_chu" | "nen" => Some(0),
+        _ if ACTIONS.iter().any(|a| a.0 == k) => Some(1),
+        _ if FLAGS.iter().any(|f| f.0 == k) => Some(0),
+        _ => None,
+    }
+}
+/// Tệp cần nhập: tệp Dấu Key đã xuất, daukey.ini, hoặc tệp chỉ có gõ tắt.
+pub struct Import { text: String, pub macros: MacroTable, pub has: Parts }
+impl Import {
+    pub fn read(t: &str) -> Self {
+        let t = t.trim_start_matches('\u{feff}');
+        let (text, macros) = t.split_once(BACKUP).unwrap_or((t, ""));
+        let mut has = [false; PARTS.len()];
+        for p in text.lines().filter_map(part_of) { has[p] = true; }
+        let macros = MacroTable::parse(if has == [false; PARTS.len()] && macros.is_empty() { text } else { macros });
+        has[MACRO_PART] = !macros.is_empty();
+        Import { text: text.into(), macros, has }
+    }
+}
 /// Danh sách cách nhau bằng khoảng trắng, chữ thường.
 pub fn words(t: &str) -> Vec<String> { t.to_lowercase().split_whitespace().map(String::from).collect() }
 fn sorted(mut v: Vec<String>) -> Vec<String> { v.sort(); v.dedup(); v }
 
 impl Config {
-    pub fn load() -> Self { let d = dir(); Self::parse(rt::read(&format!("{d}\\daukey.ini")), d) }
+    pub fn load() -> Self {
+        let d = dir();
+        let mut c = Self::parse(rt::read(&format!("{d}\\daukey.ini")), d);
+        // Lần đầu: theo ngôn ngữ đã chọn trong bộ cài.
+        if c.first_run && rt::read(&format!("{}\\installed", rt::exe_dir())).is_some_and(|t| t.starts_with("en")) { c.set(F::English, true); }
+        c
+    }
     /// Cài đặt gốc, giữ nguyên bảng gõ tắt.
     pub fn defaults() -> Self { Self::parse(None, dir()) }
     fn parse(file: Option<String>, dir: String) -> Self {
@@ -175,6 +226,7 @@ impl Config {
             macro_file: get("tep_go_tat").filter(|f| !f.is_empty()).unwrap_or("gotat.txt".into()),
             keep: sorted(list("tu_giu_nguyen", KEEP)),
             conv: [num("chuyen_tu", 0, Charset::ALL.len() + 1), num("chuyen_sang", 0, Charset::ALL.len()), num("chuyen_chu", 0, 5)],
+            theme: get("nen").and_then(|v| THEMES.iter().position(|x| x.0 == v)).unwrap_or(0),
             first_run, dir,
         }
     }
@@ -208,14 +260,20 @@ impl Config {
         rt::mkdir(&self.dir);
         rt::write(&format!("{}\\daukey.ini", self.dir), self.text().as_bytes());
     }
-    /// Khôi phục từ tệp sao lưu. None: không phải tệp sao lưu của Dấu Key.
-    pub fn restore(t: &str) -> Option<(Self, MacroTable)> {
-        let (ini, macros) = t.split_once(BACKUP)?;
-        let mut c = Self::parse(Some(ini.into()), dir());
-        c.macro_file = "gotat.txt".into();
-        Some((c, MacroTable::parse(macros)))
+    /// Nội dung tệp xuất, gồm các phần được chọn.
+    pub fn export(&self, parts: Parts, table: &MacroTable) -> String {
+        let mut t: String = "; Cấu hình Dấu Key\r\n".into();
+        for l in self.text().lines().filter(|l| part_of(l).is_some_and(|p| parts[p])) { t += l; t += "\r\n"; }
+        if parts[MACRO_PART] { t += BACKUP; t += "\r\n"; t += &table.text(); }
+        t
     }
-    pub fn backup(&self, t: &MacroTable) -> String { self.text() + BACKUP + "\r\n" + &t.text() }
+    /// Cấu hình mới sau khi lấy các phần được chọn từ tệp; phần còn lại giữ như đang dùng.
+    pub fn import(&self, f: &Import, parts: Parts) -> Self {
+        let mut t = String::new();
+        // Khóa đứng trước được ưu tiên khi đọc.
+        for l in f.text.lines().filter(|l| part_of(l).is_some_and(|p| parts[p])) { t += l; t += "\n"; }
+        Self::parse(Some(t + &self.text()), self.dir.clone())
+    }
     fn text(&self) -> String {
         let mut t = String::new();
         let mut put = |k: &str, v: &str| t += &format!("{k}={v}\r\n");
@@ -224,6 +282,7 @@ impl Config {
         for (i, f) in FLAGS.iter().enumerate() { put(f.0, if self.flags[i] { "1" } else { "0" }); }
         for (i, a) in ACTIONS.iter().enumerate() { put(a.0, &self.keys.get(i).map(|h| h.to_string()).unwrap_or_default()); }
         for (k, v) in ["chuyen_tu", "chuyen_sang", "chuyen_chu"].iter().zip(self.conv) { put(k, &v.to_string()); }
+        put("nen", THEMES[self.theme].0);
         put("kieu_rieng", &self.custom.text());
         put("ung_dung", &self.apps.iter().map(Rule::text).collect::<Vec<_>>().join("|"));
         put("tep_go_tat", &self.macro_file);
