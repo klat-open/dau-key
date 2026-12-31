@@ -329,7 +329,7 @@ Một tệp `.txt` chứa được sáu phần, chọn từng phần khi xuất 
 
 1. Nút "Hướng dẫn" ở hàng dưới cùng và mục cùng tên trong menu chuột phải mở hướng dẫn theo ngôn ngữ giao diện. Nội dung nhúng trong tệp chạy, nên đúng phiên bản và không cần mạng.
 2. Nguồn là `docs/huong-dan/<hệ>.<ngôn ngữ>.md`, được `win/build.rs` đổi thành HTML. Mỗi hệ điều hành có tệp riêng; hiện mới có Windows.
-3. Lịch sử phiên bản lấy từ `CHANGELOG.md` và `CHANGELOG.en.md`, cũng là nguồn cho ghi chú phát hành trên GitHub. `build.rs` dừng với lỗi nếu mục đầu khác phiên bản đang dựng, hoặc hai tệp lệch phiên bản hay thời gian.
+3. Lịch sử phiên bản lấy từ `CHANGELOG.md` và `CHANGELOG.en.md`, cũng là nguồn cho ghi chú phát hành trên GitHub (`installer/ghi-chu.sh`). Đẩy thẻ phiên bản thì GitHub Actions tự dựng và đăng dạng beta. `build.rs` dừng với lỗi nếu mục đầu khác phiên bản đang dựng, hoặc hai tệp lệch phiên bản hay thời gian.
 
 ## 8. Cấu hình
 

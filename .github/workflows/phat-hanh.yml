@@ -1,0 +1,45 @@
+# Đẩy thẻ v1.2.3 hoặc v1.2.3-beta.4 thì dựng, thử và đăng bản phát hành.
+# Bản nào cũng đăng dạng beta (pre-release). Muốn thành bản chính thức: sửa bản đó
+# trên GitHub và bỏ chọn "Set as a pre-release".
+name: Phát hành
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+concurrency: phat-hanh
+jobs:
+  phat-hanh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Thẻ phải khớp phiên bản và nằm trên main
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' win/Cargo.toml)
+          [ "$TAG" = "v$v" ] || { echo "Thẻ $TAG khác phiên bản $v"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "Thẻ không nằm trên main"; exit 1; }
+      - name: Cài công cụ dựng
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gcc-mingw-w64 nsis
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu,i686-pc-windows-gnu
+          rustup default stable
+      - name: Thử lõi
+        run: cargo test --release --locked -p daukey-core
+      - name: Dựng, dừng nếu vượt 1 MB
+        run: ./build.sh
+      - name: Đăng dạng beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          installer/ghi-chu.sh > /tmp/ghi-chu.md
+          cd dist
+          sha256sum DauKey-*.exe DauKey-*.zip > SHA256SUMS.txt
+          gh release create "$TAG" DauKey-*.exe DauKey-*.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "Dấu Key ${TAG#v}" --notes-file /tmp/ghi-chu.md
