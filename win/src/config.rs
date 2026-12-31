@@ -114,6 +114,7 @@ impl Rule {
     fn text(&self) -> String { (0..4).fold(self.exe.clone(), |s, c| s + "," + Self::key(c, self.v[c])) }
 }
 
+#[derive(Clone)]
 pub struct Config {
     pub keys: Keys,
     pub flags: [bool; FLAGS.len()],

@@ -202,7 +202,9 @@ Mục tiêu: tra bảng 10.000 mục dưới 1 ms (chưa đo). Gõ tắt riêng 
 Quy tắc:
 
 - Phím do Dấu Key gửi được đánh dấu để hook bỏ qua.
-- Hook chỉ chạy lõi và gửi phím. Ghi tệp, mở cửa sổ và đổi chế độ chạy ngoài hook.
+- Windows bắt mọi phím của cả máy chờ hook trả lời, nên hook nằm trên một luồng riêng, ưu tiên cao nhất (`win/src/typing.rs`). Luồng này chỉ chạy lõi và gửi phím; đọc ghi tệp, vẽ và mở cửa sổ do luồng giao diện làm.
+- Không dùng hook chuột. Bấm chuột được nhận qua Raw Input: Windows gửi tin rồi đi tiếp, không chờ Dấu Key.
+- Độ trễ phím và chuột mà Dấu Key gây ra cho cả hệ thống không được quá 16 ms, kể cả lúc mở ứng dụng, mở bảng điều khiển và đổi nền. Đo bằng `daukey-test do-tre`.
 - Hook được cài lại mỗi 30 giây, vì Windows có thể gỡ hook mà không báo.
 
 ### 6.1 Cấu hình riêng cho từng ứng dụng
@@ -226,6 +228,8 @@ Mỗi ứng dụng, nhận theo tên tệp chạy, có bốn lựa chọn. Lựa
 ### 7.1 Bảng điều khiển
 
 Mở bằng cách chạy `daukey.exe` (kể cả khi đang chạy), bấm đúp biểu tượng cạnh đồng hồ, hoặc từ menu chuột phải. Mọi thay đổi được lưu và có tác dụng ngay. Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút cạnh "Thoát Dấu Key" hoặc trong menu chuột phải. Bộ cài hỏi ngôn ngữ khi bắt đầu, và Dấu Key dùng ngôn ngữ đó ở lần chạy đầu.
+
+Mỗi thẻ chỉ được dựng khi mở lần đầu; đóng bảng là ẩn đi, nên lần sau hiện ngay.
 
 Đổi ngôn ngữ hoặc nền có tác dụng ngay trong cửa sổ đang mở, giữ nguyên thẻ và nội dung đang nhập dở. Không ô nào bị tạo lại: đổi nền chỉ thay màu rồi vẽ một lần, dưới ảnh chụp nền cũ mờ dần trong 160 ms (đổi ngay nếu Windows tắt hiệu ứng). Tệp cấu hình được ghi sau đó 0,4 giây. Đo bằng `daukey-test do-nen` khi bảng đang mở.
 
@@ -380,8 +384,9 @@ Các tệp chưa ký số nên Windows có thể cảnh báo khi mở lần đ�
 | --- | --- | --- |
 | Lõi | 26 nhóm, gồm từ điển hunspell hơn 6.600 mục với ba thứ tự gõ dấu, hơn 80 ví dụ của bài tốc ký, đủ mười hai bảng mã, chuyển RTF, và 36.000 chuỗi phím ngẫu nhiên | Đạt; phần từ điển sai dưới 1%, chủ yếu là từ có "oo" cần gõ `ooo` |
 | Ứng dụng giả lập | Wine, x64 và x86: ô chữ thường, ô có tự điền, Notepad, đổi chế độ bằng Ctrl+Shift | Sai 0 trên 253 ký tự ở mỗi lần gõ |
-| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 27 phép thử, sai 0 |
+| Tùy chọn | Wine, x64 và x86: tốc ký, VIQR, kiểu gõ riêng, VNI, TCVN3, clipboard, viết hoa đầu câu, chuyển mã và đổi chữ vùng chọn, giữ định dạng RTF, cấu hình riêng cho ứng dụng, sửa hỏi ngã, bảng có sẵn, gõ tắt nhiều dòng | 28 phép thử, sai 0 |
 | Bảng điều khiển | Wine x64: đổi kiểu gõ, thêm gõ tắt, đặt phím tắt, từ chối phím trùng, đổi ngôn ngữ, đổi nền, lưu và xóa cấu hình riêng, nhập và xuất từng phần, nhập tệp gõ tắt UniKey | Đạt |
+| Độ trễ hệ thống | Wine x64, `daukey-test do-tre`, trễ nhất của phím và chuột khi mở ứng dụng / đổi nền / mở lại bảng | 4,7 / 2,8 / 12,5 ms (bản 0.3.3: 467 / 67 / 357 ms) |
 | Bộ cài | Wine: cài và gỡ ở cả hai chế độ | Đạt, không còn tệp trong thư mục cài |
 | Chưa thử | Nhớ Anh/Việt khi chuyển qua lại giữa các ứng dụng, chuyển tệp bằng hộp chọn tệp, chạy với quyền quản trị, đổi tệp gõ tắt, nền tối trên Windows thật, nhận ứng dụng Windows Store, tiếng bíp | Đã viết |
 | Ứng dụng thật | Excel, Chrome, Google Docs, IntelliJ, VS Code, Word, Photoshop trên Windows 11 | Chưa chạy |

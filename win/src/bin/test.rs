@@ -3,6 +3,7 @@
 //!   daukey-test goi-y [ms]      như trên, ô chữ có gợi ý tự điền giống Excel
 //!   daukey-test go "phím" "kết quả"         gõ một chuỗi bất kỳ vào ô chữ của công cụ
 //!   daukey-test nhieu-dong "phím" "dòng 1|dòng 2"  như go, trong ô nhiều dòng
+//!   daukey-test do-tre         đo độ trễ phím và chuột của cả Windows khi mở Dấu Key, mở bảng, đổi nền
 //!   daukey-test do-nen         đo thời gian đổi nền của bảng điều khiển đang mở
 //!   daukey-test vung-chon F9 "chữ" "kết quả"  chọn hết rồi nhấn Ctrl+Shift+F9
 //!   daukey-test dinh-dang F9    chuyển mã vùng chọn có định dạng trong ô RichEdit
@@ -135,6 +136,71 @@ fn wrong(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// Windows chỉ trả về từ SendInput sau khi mọi hook bàn phím và chuột đã xử lý xong,
+/// nên thời gian của lệnh gửi chính là độ trễ mà phím và chuột thật phải chịu.
+fn latency() {
+    use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
+    let find = |c: &str| unsafe { FindWindowW(w(c).as_ptr(), core::ptr::null()) };
+    if find("DauKey") != 0 { println!("Hãy thoát Dấu Key trước, công cụ này sẽ tự mở lại."); return; }
+    let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    // Nền đang chọn, để trả lại sau khi đo.
+    let ini = std::fs::read_to_string(dir.join("daukey.ini")).unwrap_or_default();
+    let theme = if ini.contains("nen=toi") { 102 } else if ini.contains("nen=sang") { 101 } else { 100 };
+    let (log, stop) = (Arc::new(Mutex::new(Vec::<f64>::new())), Arc::new(AtomicBool::new(false)));
+    let probe = { let (log, stop) = (log.clone(), stop.clone()); std::thread::spawn(move || while !stop.load(Relaxed) {
+        // Phím 0xE8 không có chức năng gì; chuột nhích 0 điểm.
+        let mut move_ = key_input(0, 0, 0, 0);
+        move_.kind = 0;
+        let mouse: *mut u32 = &mut move_.ki as *mut _ as *mut u32;
+        unsafe { core::ptr::write_bytes(mouse as *mut u8, 0, core::mem::size_of::<KEYBDINPUT>()); *mouse.add(3) = 1; }
+        for i in [move_, key_input(0xE8, 0, 0, 0), key_input(0xE8, 0, 2, 0)] {
+            let t = Instant::now();
+            send(&[i]);
+            log.lock().unwrap().push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        sleep(Duration::from_millis(1));
+    }) };
+    let phase = |name: &str, f: &mut dyn FnMut()| {
+        log.lock().unwrap().clear();
+        f();
+        let mut v = std::mem::take(&mut *log.lock().unwrap());
+        v.sort_by(f64::total_cmp);
+        let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+        println!("{name}: trễ nhất {:.1} ms, 99% dưới {:.1} ms, thường {:.2} ms, số lần trên 10 ms: {}", at(1.0), at(0.99), at(0.5), v.iter().filter(|x| **x > 10.0).count());
+    };
+    let wait = |c: &str, on: bool| { let t = Instant::now(); while (find(c) != 0 && unsafe { IsWindowVisible(find(c)) } != 0) != on && t.elapsed().as_secs() < 10 { sleep(Duration::from_millis(1)); } t.elapsed().as_millis() };
+    let panel = |m: u32, wp: usize| unsafe { PostMessageW(find("DauKeyPanel"), m, wp, 0) };
+    phase("Chưa mở Dấu Key  ", &mut || sleep(Duration::from_secs(2)));
+    let mut shown = 0;
+    phase("Mở Dấu Key       ", &mut || {
+        let exe = ["daukey.exe", "DauKey-portable-x64.exe", "DauKey-portable-x86.exe"].into_iter().map(|n| dir.join(n)).find(|p| p.exists()).expect("Đặt daukey.exe cùng thư mục");
+        std::process::Command::new(exe).spawn().expect("Không chạy được Dấu Key");
+        let t = Instant::now();
+        while find("DauKey") == 0 && t.elapsed().as_secs() < 10 { sleep(Duration::from_millis(1)); }
+        // Cấu hình có thể tắt việc tự mở bảng.
+        while unsafe { IsWindowVisible(find("DauKeyPanel")) } == 0 && t.elapsed().as_secs() < 3 { sleep(Duration::from_millis(1)); }
+        shown = t.elapsed().as_millis();
+        sleep(Duration::from_millis(1500));
+    });
+    if shown > 9000 { println!("Không mở được Dấu Key."); std::process::exit(1); }
+    println!("Từ lúc chạy tới lúc bảng hiện ra: {shown} ms");
+    let open = || unsafe { PostMessageW(find("DauKey"), 0x8002, 5, 0) };
+    if unsafe { IsWindowVisible(find("DauKeyPanel")) } == 0 { open(); wait("DauKeyPanel", true); }
+    phase("Đổi nền 6 lần    ", &mut || for i in 0..6 { panel(0x111, 101 + i % 2); sleep(Duration::from_millis(350)); });
+    panel(0x111, theme);
+    sleep(Duration::from_millis(700));
+    let mut ms = vec![];
+    phase("Mở bảng 5 lần    ", &mut || for _ in 0..5 {
+        panel(0x10, 0); wait("DauKeyPanel", false); sleep(Duration::from_millis(100));
+        open(); ms.push(wait("DauKeyPanel", true)); sleep(Duration::from_millis(250));
+    });
+    println!("Bảng điều khiển hiện ra sau {ms:?} ms");
+    phase("Đứng yên         ", &mut || sleep(Duration::from_secs(2)));
+    stop.store(true, Relaxed);
+    let _ = probe.join();
+    println!("Dấu Key vẫn đang chạy.");
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mode = a.get(1).map(String::as_str).unwrap_or("tu-kiem");
@@ -205,6 +271,38 @@ fn main() {
             v.sort_by(f64::total_cmp);
             println!("20 lần đổi nền: nhanh nhất {:.1} ms, giữa {:.1} ms, chậm nhất {:.1} ms", v[0], v[10], v[19]);
             return;
+        }
+        "do-tre" => return latency(),
+        // Đang gõ dở mà bấm chuột hoặc bật Caps Lock.
+        "chuot-caps" => {
+            own_window(false);
+            let mut click = [key_input(0, 0, 0, 0), key_input(0, 0, 0, 0)];
+            for (i, f) in [0x0002u32, 0x0004].into_iter().enumerate() {
+                click[i].kind = 0;
+                unsafe {
+                    let p = &mut click[i].ki as *mut _ as *mut u32;
+                    core::ptr::write_bytes(p as *mut u8, 0, core::mem::size_of::<KEYBDINPUT>());
+                    *p.add(3) = f;
+                }
+            }
+            unsafe {
+                let mut r = RECT::default();
+                GetWindowRect(EDIT, &mut r);
+                let mut at = click[0];
+                let p = &mut at.ki as *mut _ as *mut i32;
+                *p = (r.l + 200) * 65536 / GetSystemMetrics(0);
+                *p.add(1) = (r.t + 15) * 65536 / GetSystemMetrics(1);
+                *p.add(3) = 0x8001;
+                send(&[at]);
+            }
+            pump(100);
+            typed("a", 5); send(&click); pump(100); typed("s ", 5);
+            pump(200);
+            check(read_edit().trim_end(), "as");
+            unsafe { SetWindowTextW(EDIT, w("").as_ptr()); }
+            stroke(0x14, None, 50); typed("vieetj ", 5); stroke(0x14, None, 50); typed("vieetj ", 5);
+            pump(200);
+            check(read_edit().trim_end(), "VIỆT việt");
         }
         "vung-chon" => {
             own_window(false);

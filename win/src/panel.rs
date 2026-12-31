@@ -1,13 +1,13 @@
 //! Bảng điều khiển: mọi tùy chọn trong một cửa sổ, đổi là lưu và có tác dụng ngay.
-use crate::{theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, exe_of, restart_as_admin, rivals, rt, set_autostart};
+use crate::{theme, act_page, api::*, app, autostart, clip, config::{Config, Rule, ACTIONS, F, FLAGS, N_COL, THEMES, name, Import, Parts, PARTS, MACRO_PART}, restart_as_admin, rivals, rt, set_autostart, typing::{self, typing}};
 use daukey_core::{charset, hotkeys::{Hotkey, SetError}, Charset, Keymap, MacroTable, Method, FUNCS};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use core::cell::RefCell;
 
-struct Ui { hwnd: H, font: H, tip: H, page: usize, items: Vec<(usize, H)>, loading: bool, unsaved: bool }
+struct Ui { hwnd: H, font: H, tip: H, page: usize, items: Vec<(usize, H)>, loading: bool, unsaved: bool, made: [bool; PAGES.len()] }
 struct Cell(RefCell<Ui>);
 unsafe impl Sync for Cell {} // chỉ luồng chính dùng
-static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, font: 0, tip: 0, page: 0, items: Vec::new(), loading: false, unsaved: false }));
+static UI: Cell = Cell(RefCell::new(Ui { hwnd: 0, font: 0, tip: 0, page: 0, items: Vec::new(), loading: false, unsaved: false, made: [false; PAGES.len()] }));
 fn ui<R>(f: impl FnOnce(&mut Ui) -> R) -> R { f(&mut UI.0.borrow_mut()) }
 pub fn hwnd() -> H { ui(|u| u.hwnd) }
 
@@ -84,21 +84,24 @@ fn text(id: i32) -> String {
 fn note(s: &str) { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x40); } }
 fn ask(s: &str) -> bool { unsafe { MessageBoxW(hwnd(), w(s).as_ptr(), w("Dấu Key").as_ptr(), 0x24) == 6 } }
 /// Đổi cấu hình, lưu và áp dụng ngay.
-fn change(f: impl FnOnce(&mut Config)) { app(|a| { f(&mut a.cfg); a.apply(); }); }
+fn change(f: impl FnOnce(&mut Config)) { app(|a| { a.sync_viet(); f(&mut a.cfg); a.apply(); }); }
 
 /// Vẽ lại các ô theo cấu hình hiện tại; gọi được từ bất kỳ đâu.
-pub fn changed() { let h = UI.0.try_borrow().map_or(0, |u| u.hwnd); if h != 0 { unsafe { PostMessageW(h, WM_REFRESH, 0, 0); } } }
+pub fn changed() { let h = UI.0.try_borrow().map_or(0, |u| u.hwnd); if h != 0 && unsafe { IsWindowVisible(h) } != 0 { unsafe { PostMessageW(h, WM_REFRESH, 0, 0); } } }
 
 pub fn open(page: usize) {
-    if hwnd() != 0 {
-        show(page);
-        unsafe { ShowWindow(hwnd(), 9); SetForegroundWindow(hwnd()); }
-        return;
+    if hwnd() == 0 { build(); }
+    unsafe {
+        if IsWindowVisible(hwnd()) == 0 {
+            // Đóng chỉ là ẩn, nên lần sau hiện ngay; cập nhật những gì đã đổi trong lúc ẩn.
+            if !show(page) { refresh(); }
+            ShowWindow(hwnd(), 5);
+        } else {
+            show(page);
+            ShowWindow(hwnd(), 9);
+        }
+        SetForegroundWindow(hwnd());
     }
-    build();
-    show(page);
-    refresh();
-    unsafe { ShowWindow(hwnd(), 5); SetForegroundWindow(hwnd()); }
 }
 
 fn build() {
@@ -125,9 +128,21 @@ fn build() {
         ui(|u| u.hwnd = d);
         theme::set_dark(theme::is_dark(app(|a| a.cfg.theme).unwrap_or(0)));
         theme::title(d, theme::dark());
-        fill_window(d, false);
-        for h in skinned() { theme::skin(h); }
+        fill_window(d, &[99]);
     }
+}
+/// Tạo các ô của một thẻ khi thẻ được mở lần đầu, để cửa sổ hiện ra nhanh.
+fn ensure(page: usize) -> bool {
+    if ui(|u| core::mem::replace(&mut u.made[page], true)) { return false; }
+    ui(|u| u.loading = true);
+    fill_window(hwnd(), &[page]);
+    unsafe {
+        for h in skinned() { theme::skin(h); }
+        // Các nút dưới cùng luôn đứng cuối thứ tự phím Tab.
+        for (p, h) in ui(|u| u.items.clone()) { if p == 99 && h != item(TAB) { SetWindowPos(h, 1, 0, 0, 0, 0, 0x13); } }
+    }
+    refresh();
+    true
 }
 /// Các ô có thanh cuộn, và cửa sổ chú thích.
 fn skinned() -> Vec<H> {
@@ -136,24 +151,32 @@ fn skinned() -> Vec<H> {
     v
 }
 
-/// Tạo mọi ô trong cửa sổ. `reuse`: các ô đã có, chỉ đổi chữ theo ngôn ngữ.
-fn fill_window(d: H, reuse: bool) {
+/// Tạo các ô của những thẻ trong `want`. Danh sách trống: chỉ đổi chữ theo ngôn ngữ trên các ô đã có.
+fn fill_window(d: H, want: &[usize]) {
     unsafe {
         let inst = GetModuleHandleW(core::ptr::null());
         let dc = GetDC(0);
         let dpi = GetDeviceCaps(dc, 88);
         ReleaseDC(0, dc);
         let px = move |v: i32| v * dpi / 96;
-        let (font, items) = ui(|u| (u.font, if reuse { u.items.clone() } else { u.items.clear(); Vec::new() }));
+        let (font, items) = ui(|u| (u.font, u.items.clone()));
+        let reuse = want.is_empty();
         let nth = core::cell::Cell::new(0);
+        let fresh = RefCell::new(Vec::new());
         SetWindowTextW(d, w(t("Dấu Key - Bảng điều khiển", "Dấu Key - Control panel")).as_ptr());
 
         let make = |p: usize, class: &str, label: &str, style: u32, ex: u32, id: i32, r: [i32; 4]| {
-            // Thứ tự tạo cố định nên ô thứ n khi đổi ngôn ngữ chính là ô thứ n lúc tạo.
+            // Thứ tự các lệnh tạo cố định nên mỗi ô có một số riêng, dùng lại khi đổi ngôn ngữ.
+            let n = nth.replace(nth.get() + 1);
             if reuse {
-                let c = items[nth.replace(nth.get() + 1)].1;
+                let c = items[n].1;
+                if c == 0 { return; } // thẻ chưa mở lần nào
                 if class == "COMBOBOX" && id != APPS { SendMessageW(c, 0x14B, 0, 0); }
                 if !label.is_empty() { SetWindowTextW(c, w(label).as_ptr()); }
+                return;
+            }
+            if !want.contains(&p) {
+                ui(|u| if u.items.len() <= n { u.items.push((p, 0)); });
                 return;
             }
             // Trang 99: luôn hiện (thanh thẻ và nút dưới cùng).
@@ -163,8 +186,11 @@ fn fill_window(d: H, reuse: bool) {
             let c = CreateWindowExW(ex, w(class).as_ptr(), w(label).as_ptr(), 0x4000_0000 | vis | style, px(r[0]), px(r[1]), px(r[2]), px(r[3]), d, id as H, inst, 0);
             SendMessageW(c, 0x30, font as usize, 1);
             theme::control(c, class);
-            ui(|u| u.items.push((p, c)));
+            fresh.borrow_mut().push(id);
+            ui(|u| if n < u.items.len() { u.items[n] = (p, c) } else { u.items.push((p, c)) });
         };
+        // Chỉ nạp nội dung cho ô vừa tạo hoặc đang đổi ngôn ngữ, để không nạp hai lần.
+        let tell = |id: i32, m: u32, wp: usize, lp: isize| if reuse || fresh.borrow().contains(&id) { SendMessageW(GetDlgItem(d, id), m, wp, lp); };
         let label = |p, s: &str, r| make(p, "STATIC", s, 0, 0, 0, r);
         let button = |p, s: &str, id, r| make(p, "BUTTON", s, 0x1_0000, 0, id, r);
         let check = |p, s: &str, id, r| make(p, "BUTTON", s, 0x1_0003, 0, id, r);
@@ -172,15 +198,15 @@ fn fill_window(d: H, reuse: bool) {
         let edit = |p, id, r| make(p, "EDIT", "", 0x1_0080, 0x200, id, r);
         let area = |p, id, r| make(p, "EDIT", "", 0x21_1044, 0x200, id, r);
         let combo = |p, id, r: [i32; 4]| make(p, "COMBOBOX", "", 0x21_0003, 0, id, r);
-        let add = |id: i32, s: &str| { SendMessageW(GetDlgItem(d, id), 0x143, 0, w(s).as_ptr() as isize); };
+        let add = |id: i32, s: &str| { tell(id, 0x143, 0, w(s).as_ptr() as isize); };
 
         let en = app(|a| a.cfg.on(F::English)).unwrap_or(false);
         make(99, "SysTabControl32", "", 0x1_0000, 0, TAB, [8, 8, 624, 26]);
-        SendMessageW(GetDlgItem(d, TAB), 0x132B, 0, (px(4) | px(3) << 16) as isize);
+        tell(TAB, 0x132B, 0, (px(4) | px(3) << 16) as isize);
         for (i, p) in PAGES.iter().enumerate() {
             let s = w(t(p.0, p.1));
             let it = TCITEM { mask: 1, state: 0, smask: 0, text: s.as_ptr(), max: 0, image: 0, l: 0 };
-            SendMessageW(GetDlgItem(d, TAB), if reuse { 0x133D } else { 0x133E }, i, &it as *const _ as isize);
+            tell(TAB, if reuse { 0x133D } else { 0x133E }, i, &it as *const _ as isize);
         }
 
         // Gõ chữ
@@ -204,7 +230,7 @@ fn fill_window(d: H, reuse: bool) {
         area(1, FULL, [130, 146, 380, 84]);
         button(1, t("Thêm / Sửa", "Add / Update"), ADD, [520, 145, 100, 26]);
         make(1, "LISTBOX", "", 0x21_0181, 0x200, LIST, [20, 240, 490, 184]);
-        SendMessageW(GetDlgItem(d, LIST), 0x192, 1, &72i32 as *const i32 as isize);
+        tell(LIST, 0x192, 1, &72i32 as *const i32 as isize);
         button(1, t("Xóa", "Delete"), DEL, [520, 175, 100, 26]);
         button(1, t("Nhập tệp...", "Import..."), IMPORT, [520, 240, 100, 26]);
         button(1, t("Xuất tệp...", "Export..."), EXPORT, [520, 270, 100, 26]);
@@ -243,7 +269,7 @@ fn fill_window(d: H, reuse: bool) {
         for (i, f) in [F::PerApp, F::Clip].into_iter().enumerate() { flag(4, f, 20, 48 + 24 * i as i32, 600); }
         label(4, t("Cấu hình riêng", "Per-application settings"), [20, 106, 300, 18]);
         make(4, "LISTBOX", "", 0x21_0181, 0x200, RULES, [20, 126, 320, 298]);
-        SendMessageW(GetDlgItem(d, RULES), 0x192, 1, &72i32 as *const i32 as isize);
+        tell(RULES, 0x192, 1, &72i32 as *const i32 as isize);
         label(4, t("Ứng dụng (chọn hoặc nhập tên .exe)", "Application (pick or type the .exe)"), [360, 106, 260, 18]);
         make(4, "COMBOBOX", "", 0x21_0042, 0, APPS, [360, 126, 260, 300]);
         for (c, s) in [t("Anh/Việt", "V/E mode"), t("Kiểu gõ", "Input method"), t("Bảng mã", "Charset"), t("Cách gửi chữ", "How to send text")].iter().enumerate() {
@@ -251,7 +277,7 @@ fn fill_window(d: H, reuse: bool) {
             label(4, s, [360, y, 260, 18]);
             combo(4, RULE + c as i32, [360, y + 19, 260, 300]);
             for i in 0..Rule::count(c) { add(RULE + c as i32, Rule::label(c, i, en)); }
-            SendMessageW(GetDlgItem(d, RULE + c as i32), 0x14E, 0, 0);
+            tell(RULE + c as i32, 0x14E, 0, 0);
         }
         button(4, t("Lưu", "Save"), RULE_SAVE, [360, 372, 125, 28]);
         button(4, t("Xóa", "Delete"), RULE_DEL, [495, 372, 125, 28]);
@@ -292,11 +318,11 @@ fn fill_window(d: H, reuse: bool) {
             button(7, s, id, [20 + 250 * (i as i32 % 2), 214 + 38 * (i as i32 / 2), 236, 28]);
         }
         label(7, t("Cần quyền quản trị để gõ trong ứng dụng chạy bằng quyền Admin.", "Administrator rights are needed to type in applications that run as administrator."), [20, 300, 600, 18]);
-        label(7, "Dấu Key 0.3.3  •  MIT License", [20, 400, 400, 18]);
+        label(7, "Dấu Key 0.3.4  •  MIT License", [20, 400, 400, 18]);
 
         // Nhập, xuất
         label(8, t("Chọn các phần cần nhập hoặc xuất. Tất cả nằm trong một tệp, chép sang máy khác dùng được.", "Choose what to import or export. Everything goes into one file you can copy to another computer."), [20, 50, 600, 18]);
-        for (i, p) in PARTS.iter().enumerate() { check(8, t(p.0, p.1), PART + i as i32, [20, 78 + 26 * i as i32, 600, 20]); if !reuse { SendMessageW(GetDlgItem(d, PART + i as i32), 0xF1, 1, 0); } }
+        for (i, p) in PARTS.iter().enumerate() { check(8, t(p.0, p.1), PART + i as i32, [20, 78 + 26 * i as i32, 600, 20]); if !reuse { tell(PART + i as i32, 0xF1, 1, 0); } }
         button(8, t("Xuất ra tệp...", "Export to file..."), SAVE_ALL, [20, 246, 190, 32]);
         button(8, t("Nhập từ tệp...", "Import from file..."), LOAD_ALL, [220, 246, 190, 32]);
         check(8, t("Khi nhập, xóa hết mục gõ tắt đang có (không chọn thì gộp thêm vào)", "When importing, remove existing macros first (otherwise they are merged)"), CLEAR, [20, 292, 600, 20]);
@@ -308,7 +334,7 @@ fn fill_window(d: H, reuse: bool) {
         button(99, t("English", "Tiếng Việt"), LANGUAGE, [150, 442, 110, 28]);
         for (i, x) in THEMES.iter().enumerate() { make(99, "BUTTON", t(x.1, x.2), 0x1_000B, 0, THEME + i as i32, [274 + 32 * i as i32, 442, 28, 28]); }
         // Chú thích khi rê chuột. Nút biểu tượng cũng mang chữ này để trình đọc màn hình đọc được.
-        if !reuse {
+        if want.contains(&99) {
             let tip = CreateWindowExW(8, w("tooltips_class32").as_ptr(), core::ptr::null(), 0x8000_0003, 0, 0, 0, 0, d, 0, inst, 0);
             ui(|u| u.tip = tip);
         }
@@ -318,17 +344,20 @@ fn fill_window(d: H, reuse: bool) {
             let i = TOOLINFO { size: core::mem::size_of::<TOOLINFO>() as u32, flags: 0x11, hwnd: d, id: GetDlgItem(d, id) as usize, rc: RECT::default(), inst: 0, text: s.as_ptr(), l: 0 };
             SendMessageW(tip, if reuse { 0x439 } else { 0x432 }, 0, &i as *const _ as isize);
         };
-        for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
-        hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese"));
+        if reuse || want.contains(&99) { for (i, x) in THEMES.iter().enumerate() { hint(THEME + i as i32, t(x.1, x.2)); }
+        hint(LANGUAGE, t("Đổi giao diện sang tiếng Anh", "Switch the interface to Vietnamese")); }
         button(99, t("Đóng", "Close"), CLOSE, [510, 442, 110, 28]);
     }
 }
 
-fn show(page: usize) {
+/// true: thẻ vừa được tạo, nội dung đã mới.
+fn show(page: usize) -> bool {
+    let new = ensure(page);
     let items: Vec<(usize, H)> = ui(|u| { u.page = page; u.items.clone() });
     msg(TAB, 0x130C, page, 0);
     for (p, h) in items { if p != 99 { unsafe { ShowWindow(h, if p == page { 5 } else { 0 }); } } }
     if page == 4 { running(); }
+    new
 }
 
 /// Danh sách ứng dụng có cửa sổ đang mở.
@@ -336,7 +365,7 @@ fn running() {
     unsafe extern "system" fn each(h: H, l: isize) -> i32 {
         if IsWindowVisible(h) != 0 && GetWindowTextLengthW(h) > 0 {
             let v = &mut *(l as *mut Vec<String>);
-            let e = exe_of(h);
+            let e = typing::exe_of(h);
             if !e.is_empty() && e != "daukey.exe" && !v.contains(&e) { v.push(e); }
         }
         1
@@ -351,7 +380,7 @@ fn running() {
 fn refresh() {
     if hwnd() == 0 { return; }
     let Some((flags, m, c, conv, keep, file, custom, keys, cap)) = app(|a| (a.cfg.flags, a.cfg.method, a.cfg.charset, a.cfg.conv,
-        a.cfg.keep.join(" "), a.cfg.macro_file.rsplit('\\').next().unwrap_or("").to_string(), a.cfg.custom.clone(), a.cfg.keys, a.capture)) else { return };
+        a.cfg.keep.join(" "), a.cfg.macro_file.rsplit('\\').next().unwrap_or("").to_string(), a.cfg.custom.clone(), a.cfg.keys, typing(|t| t.capture).flatten())) else { return };
     ui(|u| u.loading = true);
     for (i, f) in flags.iter().enumerate() { msg(FLAG + i as i32, 0xF1, *f as usize, 0); }
     msg(METHOD, 0x14E, Method::LIST.iter().position(|x| x.0 == m).unwrap_or(0), 0);
@@ -370,6 +399,7 @@ fn refresh() {
 }
 /// Đổ lại một danh sách, giữ vị trí cuộn.
 fn fill(id: i32, page: usize, rows: &[Vec<u16>]) {
+    if item(id) == 0 { return; } // thẻ chưa mở
     let top = msg(id, 0x18E, 0, 0);
     msg(id, 0x0B, 0, 0);
     msg(id, 0x184, 0, 0);
@@ -379,7 +409,7 @@ fn fill(id: i32, page: usize, rows: &[Vec<u16>]) {
     unsafe { ShowWindow(item(id), if ui(|u| u.page) == page { 5 } else { 0 }); }
 }
 fn fill_macros() {
-    let rows = app(|a| a.eng.table.items.iter().map(|(k, v)| w(&format!("{k}\t{}", v.replace('\n', " ¶ ")))).collect::<Vec<_>>()).unwrap_or_default();
+    let rows = app(|a| a.table.items.iter().map(|(k, v)| w(&format!("{k}\t{}", v.replace('\n', " ¶ ")))).collect::<Vec<_>>()).unwrap_or_default();
     fill(LIST, PAGE_MACROS, &rows);
 }
 fn fill_rules() {
@@ -393,7 +423,7 @@ fn fill_rules() {
     fill(RULES, 4, &rows);
 }
 fn edit_macros(f: impl FnOnce(&mut MacroTable) -> bool) -> bool {
-    let ok = app(|a| { let ok = f(&mut a.eng.table); if ok { a.cfg.save_macros(&a.eng.table); } ok }).unwrap_or(false);
+    let ok = app(|a| { let ok = f(&mut a.table); if ok { a.cfg.save_macros(&a.table); a.sync_table(); } ok }).unwrap_or(false);
     if ok { fill_macros(); }
     ok
 }
@@ -424,7 +454,7 @@ pub fn switch_language() {
     save_later();
 }
 /// Ghi tệp và đổi biểu tượng khay sau khi hiệu ứng đã xong, để không làm khựng.
-fn save_later() {
+pub fn save_later() {
     ui(|u| u.unsaved = true);
     let h = hwnd();
     if h != 0 { unsafe { SetTimer(h, SAVE_TIMER, 400, 0); } } else { flush(); }
@@ -442,7 +472,7 @@ fn export_all() {
     let parts = parts();
     if !parts.contains(&true) { return note(t("Hãy chọn ít nhất một phần.", "Choose at least one part.")); }
     let Some(path) = pick(true, "daukey-cau-hinh.txt") else { return };
-    saved(&path, &app(|a| a.cfg.export(parts, &a.eng.table)).unwrap_or_default());
+    saved(&path, &app(|a| a.cfg.export(parts, &a.table)).unwrap_or_default());
 }
 fn import_all() {
     let Some(path) = pick(false, "") else { return };
@@ -458,12 +488,14 @@ fn import_all() {
     }
     if !ask(&s) { return; }
     app(|a| {
-        rt::write(&format!("{}\\truoc-khi-nhap.txt", a.cfg.dir), a.cfg.export([true; PARTS.len()], &a.eng.table).as_bytes());
+        rt::write(&format!("{}\\truoc-khi-nhap.txt", a.cfg.dir), a.cfg.export([true; PARTS.len()], &a.table).as_bytes());
+        a.sync_viet();
         a.cfg = a.cfg.import(&f, parts);
         if parts[MACRO_PART] {
-            if clear { a.eng.table = MacroTable::default(); }
-            a.eng.table.merge(f.macros);
-            a.cfg.save_macros(&a.eng.table);
+            if clear { a.table = MacroTable::default(); }
+            a.table.merge(f.macros);
+            a.cfg.save_macros(&a.table);
+            a.sync_table();
         }
         a.apply();
     });
@@ -505,7 +537,7 @@ fn save_keys() {
 pub fn finish_capture(i: usize, l: isize) {
     if l >= 0 {
         let h = (l != 0).then_some(Hotkey { mods: (l >> 8) as u8, key: l as u8 });
-        let r = app(|a| { let r = a.cfg.keys.set(i, h); if r.is_ok() { a.apply(); } r });
+        let r = app(|a| { let r = a.cfg.keys.set(i, h); a.sync_viet(); if r.is_ok() { a.apply(); } r });
         match r {
             Some(Err(SetError::UsedBy(j))) => note(&format!("{} \"{}\".", t("Hãy chọn phím khác. Phím tắt này đang dùng cho", "Already used for"), t(ACTIONS[j].1, ACTIONS[j].2))),
             Some(Err(SetError::Unusable)) => note(t("Phím tắt cần có Ctrl, Alt hoặc Win, hoặc là F1 đến F12.", "A hotkey needs Ctrl, Alt or Win, or is F1 to F12.")),
@@ -528,7 +560,7 @@ fn command(id: i32, code: usize) {
             if i == F::English as usize { unsafe { PostMessageW(hwnd(), WM_REBUILD, 0, 0); } }
         }
         (_, 0) if (HOTKEY..HOTKEY + ACTIONS.len() as i32).contains(&id) => {
-            app(|a| a.capture = Some((id - HOTKEY) as usize));
+            typing(|t| t.capture = Some((id - HOTKEY) as usize));
             refresh();
             unsafe { SetFocus(hwnd()); }
         }
@@ -537,8 +569,8 @@ fn command(id: i32, code: usize) {
         (CHARSET, 1) => { let i = sel(CHARSET); change(|c| c.charset = Charset::ALL[i].0); }
         (KEEP, 0x200) => { let s = text(KEEP); change(|c| c.set_keep(&s)); }
         // Tên tệp .exe không phải tiếng Việt: để phím đi thẳng khi con trỏ ở ô này.
-        (APPS, 3) => { app(|a| a.plain = true); }
-        (APPS, 4) => { app(|a| a.plain = false); }
+        (APPS, 3) => { typing(|t| t.plain = true); }
+        (APPS, 4) => { typing(|t| t.plain = false); }
         (RULES, 1) => {
             let i = msg(RULES, 0x188, 0, 0);
             if let Some(Some(r)) = app(|a| a.cfg.apps.get(i as usize).cloned()) {
@@ -557,7 +589,7 @@ fn command(id: i32, code: usize) {
         }
         (LIST, 1) => {
             let i = msg(LIST, 0x188, 0, 0);
-            if let Some(Some((k, v))) = app(|a| a.eng.table.items.get(i as usize).cloned()) { put(SHORT, &k); put(FULL, &v.replace('\n', "\r\n")); }
+            if let Some(Some((k, v))) = app(|a| a.table.items.get(i as usize).cloned()) { put(SHORT, &k); put(FULL, &v.replace('\n', "\r\n")); }
         }
         // Enter trong ô nhập gửi lệnh 1.
         (ADD | 1, 0) if ui(|u| u.page) == PAGE_MACROS => {
@@ -573,13 +605,14 @@ fn command(id: i32, code: usize) {
             note(&format!("{} {n}", t("Số mục đã đọc từ tệp:", "Entries read:")));
         },
         (EXPORT, 0) => if let Some(p) = pick(true, "gotat.txt") {
-            let s = app(|a| a.eng.table.text()).unwrap_or_default();
+            let s = app(|a| a.table.text()).unwrap_or_default();
             saved(&p, &s);
         },
         (MACRO_FILE, 0) => if let Some(p) = pick(false, "") {
             app(|a| {
                 a.cfg.macro_file = p.strip_prefix(&(a.cfg.dir.clone() + "\\")).filter(|f| !f.contains('\\')).unwrap_or(&p).into();
-                a.eng.table = a.cfg.macros();
+                a.table = a.cfg.macros();
+                a.sync_table();
                 a.apply();
             });
             refresh();
@@ -627,11 +660,9 @@ fn command(id: i32, code: usize) {
 fn close() {
     // Ô đang nhập dở được lưu khi mất con trỏ.
     unsafe { SetFocus(hwnd()); }
-    app(|a| a.capture = None);
+    typing(|t| t.capture = None);
     flush();
-    unsafe { theme::fade_end(hwnd()); }
-    let h = ui(|u| core::mem::take(&mut u.hwnd));
-    unsafe { DestroyWindow(h); }
+    unsafe { theme::fade_end(hwnd()); ShowWindow(hwnd(), 0); }
 }
 
 /// Đổi nền, và cả chữ nếu `words`, ngay trên các ô đang có. Không ô nào bị tạo lại nên nội dung nhập dở còn nguyên.
@@ -650,7 +681,7 @@ unsafe fn restyle(h: H, words: bool) {
         let rules: [usize; N_COL] = core::array::from_fn(|c| msg(RULE + c as i32, 0x147, 0, 0).max(0) as usize);
         SendMessageW(h, 0xB, 0, 0); // ngừng vẽ tới khi đổi xong mọi chữ
         ui(|u| u.loading = true);
-        fill_window(h, true);
+        fill_window(h, &[]);
         for (c, i) in rules.iter().enumerate() { msg(RULE + c as i32, 0x14E, *i, 0); }
         refresh();
         if focus != 0 { SetFocus(focus); }
@@ -679,7 +710,7 @@ unsafe extern "system" fn proc_(h: H, m: u32, wp: usize, lp: isize) -> isize {
         0x4E if lp != 0 && (*(lp as *const NMHDR)).code == -551 => { let p = msg(TAB, 0x130B, 0, 0); show(p.max(0) as usize); }
         0x10 => close(),
         // Đổi sang cửa sổ khác thì thôi chờ phím tắt mới.
-        6 if wp & 0xFFFF == 0 => { if app(|a| a.capture.take().is_some()) == Some(true) { changed(); } return DefWindowProcW(h, m, wp, lp); }
+        6 if wp & 0xFFFF == 0 => { if typing(|t| t.capture.take().is_some()) == Some(true) { changed(); } return DefWindowProcW(h, m, wp, lp); }
         WM_REFRESH => refresh(),
         WM_REBUILD => restyle(h, true),
         _ => return DefWindowProcW(h, m, wp, lp),

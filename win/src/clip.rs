@@ -1,5 +1,5 @@
 //! Clipboard và các thao tác trên vùng chữ đang chọn.
-use crate::{api::*, app, config::F, TAG};
+use crate::{api::*, app, config::F, typing::typing, TAG};
 use daukey_core::{charset::{byte_char, char_byte, convert, Case}, rtf::convert_rtf, Action, Charset, Engine};
 use alloc::{string::String, vec::Vec};
 
@@ -28,12 +28,14 @@ pub fn get() -> Option<Data> {
         out
     }
 }
-pub fn set_text(s: &str) -> bool { set(&Data { text: s.into(), rtf: None }) }
-pub fn set(d: &Data) -> bool {
+pub fn set_text(owner: H, s: &str) -> bool { put_on(owner, &Data { text: s.into(), rtf: None }) }
+pub fn set(d: &Data) -> bool { put_on(app(|a| a.hwnd).unwrap_or(0), d) }
+/// `owner`: cửa sổ của chính luồng đang gọi.
+fn put_on(owner: H, d: &Data) -> bool {
     let text: Vec<u8> = w(&d.text).iter().flat_map(|u| u.to_le_bytes()).collect();
     let rtf = d.rtf.as_ref().map(|r| r.chars().map(|c| char_byte(c).unwrap_or(b'?')).chain(Some(0)).collect::<Vec<u8>>());
     unsafe {
-        if OpenClipboard(app(|a| a.hwnd).unwrap_or(0)) == 0 { return false; }
+        if OpenClipboard(owner) == 0 { return false; }
         EmptyClipboard();
         let put = |f: u32, v: &[u8]| {
             let h = GlobalAlloc(2, v.len());
@@ -90,7 +92,7 @@ fn change(kind: Kind, d: &Data) -> Data {
         Kind::Upper => both(Case::Upper, false),
         Kind::Lower => both(Case::Lower, false),
         Kind::Strip => both(Case::Keep, true),
-        Kind::Retype => Data { text: app(|a| retype(&d.text, a.eng.opt.clone())).unwrap_or_default(), rtf: None },
+        Kind::Retype => Data { text: typing(|t| t.eng.opt.clone()).map(|o| retype(&d.text, o)).unwrap_or_default(), rtf: None },
         Kind::Convert => app(|a| tool(d, a.cfg.conv, a.cfg.on(F::StripConv))).unwrap_or_default(),
     }
 }
@@ -122,7 +124,7 @@ fn retype(t: &str, mut o: daukey_core::Options) -> String {
 pub fn timer(hwnd: H, id: usize) {
     if id == RESTORE {
         unsafe { KillTimer(hwnd, RESTORE); }
-        if let Some(t) = app(|a| a.clip_old.take()).flatten().flatten() { set(&t); }
+        if let Some(t) = typing(|t| t.clip_old.take()).flatten().flatten() { set(&t); }
         return;
     }
     let Some(Some((kind, copied, late))) = app(|a| a.job.as_mut().map(|j| {
@@ -136,7 +138,7 @@ pub fn timer(hwnd: H, id: usize) {
     if copied {
         set(&change(kind, &t));
         ctrl(0x56);
-        app(|a| a.clip_old = Some(old));
+        typing(|t| t.clip_old = Some(old));
         unsafe { SetTimer(hwnd, RESTORE, 600, 0); }
     } else if kind == Kind::Convert {
         // Không có vùng chọn: đổi ngay nội dung clipboard.

@@ -37,6 +37,7 @@ pub type SubclassProc = unsafe extern "system" fn(H, u32, usize, isize, usize, u
 #[repr(C)] pub struct OPENFILENAME { pub size: u32, pub owner: H, pub inst: H, pub filter: W, pub cf: *mut u16, pub cfn: u32, pub fi: u32,
     pub file: *mut u16, pub n: u32, pub title: *mut u16, pub nt: u32, pub dir: W, pub caption: W, pub flags: u32, pub fo: u16, pub fe: u16,
     pub ext: W, pub data: isize, pub hook: usize, pub templ: W, pub r1: usize, pub r2: u32, pub ex: u32 }
+#[repr(C)] pub struct RAWINPUTDEVICE { pub page: u16, pub usage: u16, pub flags: u32, pub hwnd: H }
 pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
 #[link(name = "comctl32")] extern "system" {
     pub fn InitCommonControls();
@@ -52,6 +53,8 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
 
 #[link(name = "user32")] extern "system" {
     pub fn SetWindowsHookExW(id: i32, f: HookProc, m: H, t: u32) -> H;
+    pub fn RegisterRawInputDevices(d: *const RAWINPUTDEVICE, n: u32, size: u32) -> i32;
+    pub fn GetRawInputData(h: isize, cmd: u32, p: *mut u32, n: *mut u32, head: u32) -> u32;
     pub fn UnhookWindowsHookEx(h: H) -> i32;
     pub fn CallNextHookEx(h: H, c: i32, w: usize, l: isize) -> isize;
     pub fn SendInput(n: u32, p: *const INPUT, size: i32) -> u32;
@@ -174,6 +177,12 @@ pub type WinEventProc = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32)
     pub fn GlobalSize(h: H) -> usize;
     pub fn GetCurrentProcessId() -> u32;
     pub fn GetTickCount() -> u32;
+    pub fn GetCurrentThreadId() -> u32;
+    pub fn GetCurrentThread() -> H;
+    pub fn SetThreadPriority(t: H, p: i32) -> i32;
+    pub fn CreateThread(sa: usize, stack: usize, f: unsafe extern "system" fn(usize) -> u32, p: usize, fl: u32, id: *mut u32) -> H;
+    pub fn AcquireSRWLockExclusive(l: *mut usize);
+    pub fn ReleaseSRWLockExclusive(l: *mut usize);
     pub fn GlobalLock(h: H) -> *const u16;
     pub fn GlobalUnlock(h: H) -> i32;
 }

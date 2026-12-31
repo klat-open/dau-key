@@ -13,6 +13,8 @@ go() {
   timeout 30 $W wine daukey-test.exe "$@" 2>/dev/null
   $W wine taskkill /im daukey.exe >/dev/null 2>&1; wait
 }
+E=daukey-test.exe
+go "" chuot-caps
 go "toc_ky=1" go "fair laf uggs cuiis nguwiif tilf dduwggf " "phải là uống cuối người tiền đường"
 go "toc_ky=1;kieu_go=vni" go "ngu7j2 fu7z vis5 " "người phương việc"
 go "kieu_go=viqr" go "tie^'ng Vie^.t (ho?i) " "tiếng Việt (hỏi)"
@@ -26,7 +28,6 @@ go "" vung-chon F9 "Vieät Nam ñeïp" "Việt Nam đẹp"
 go "phim_chu_hoa=Ctrl+Shift+F8" vung-chon F8 "tiếng Việt" "TIẾNG VIỆT"
 go "phim_go_lai=Ctrl+Shift+F8" vung-chon F8 "tieengs Vieetj" "tiếng Việt"
 go "phim_bo_dau=Ctrl+Shift+F8" vung-chon F8 "tiếng Việt" "tieng Viet"
-E=daukey-test.exe
 go "ung_dung=$E,,vni,," go "ngu7o7i2 a6m1 " "người ấm"
 go "ung_dung=$E,,,vni," go "Vieetj " "Vieät"
 go "ung_dung=$E,,,,clipboard" go "tieengs vieetj " "tiếng việt"
